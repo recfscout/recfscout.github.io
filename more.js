@@ -51,8 +51,17 @@ function spot(k, e, m) {
   const same = near.filter((a) => a.v === closest.v).sort((x, y) => x.m - y.m);
   const off = (a) => a.t - a.m / 1000;
   const lo = same.filter((a) => a.m <= t).pop(), hi = same.find((a) => a.m >= t);
-  const offset = lo && hi && hi.m > lo.m ? off(lo) + ((t - lo.m) / (hi.m - lo.m)) * (off(hi) - off(lo)) : off(closest);
-  return { v: closest.v, t: Math.max(0, t / 1000 + offset - LEAD), exact: Math.abs(closest.m - t) < 60000 };
+  let at;
+  if (lo && hi && hi.m > lo.m) at = t / 1000 + off(lo) + ((t - lo.m) / (hi.m - lo.m)) * (off(hi) - off(lo));
+  else {
+    // Past either end of the synced matches: keep the pace the video has been running at, if two
+    // marks far enough apart show it (streams often run slower than the schedule). Else keep the offset.
+    const [p, q] = !hi ? [same[same.length - 2], same[same.length - 1]] : [same[0], same[1]];
+    const pace = p && q && q.m - p.m > 600000 ? (q.t - p.t) / ((q.m - p.m) / 1000) : 1;
+    const ref = !hi ? q : p;
+    at = pace > 0.7 && pace < 3 ? ref.t + ((t - ref.m) / 1000) * pace : t / 1000 + off(closest);
+  }
+  return { v: closest.v, t: Math.max(0, at - LEAD), exact: Math.abs(closest.m - t) < 60000 };
 }
 const hms = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
 
