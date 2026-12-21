@@ -144,9 +144,24 @@ function jumper(evArg, matchArg, k) {
     });
     k.$('#jmatches').innerHTML = html || '<p class="muted small">No matches found.</p>';
   };
+  // A second sync far from the first is what makes the rest of the day line up.
+  const farOne = () => {
+    const ts = saved(k, e.sku).marks.filter((a) => playable(k, e).includes(a.v)).map((a) => a.m);
+    if (!ts.length) return -1;
+    const far = [];
+    list.forEach((m, i) => {
+      const t = ms(m);
+      if (t == null || m.round !== 2 || Math.abs(t - ts[0]) > SAME_DAY) return;
+      far.push([i, Math.min(...ts.map((x) => Math.abs(t - x)))]);
+    });
+    const top = Math.max(0, ...far.map((x) => x[1]));
+    if (top < 45 * 60000) return -1;
+    // About 70% of the way to the farthest match: far enough to show the pace, not at the very end.
+    return far.reduce((p, c) => (Math.abs(c[1] - top * 0.7) < Math.abs(p[1] - top * 0.7) ? c : p))[0];
+  };
   const help = () => say(!playable(k, e).length ? 'Add a YouTube video link to start.'
     : saved(k, e.sku).marks.length > 1 ? 'Press ▶ to jump to a match. Landed early or late? Nudge the video, then press Save.'
-      : saved(k, e.sku).marks.length ? 'Press ▶ to jump to a match. Match times slip during the day, so sync a second match far from the first, and the ones between will be much closer.'
+      : saved(k, e.sku).marks.length ? (farOne() >= 0 ? `Match times slip during the day. For better aim, press ▶ on ${matchName(list[farOne()])}, nudge the video to where it starts, then press Save.` : 'Press ▶ to jump to a match. Landed early or late? Nudge the video, then press Save.')
       : 'To sync: find any match in the video, pause where it starts, then press Sync beside that match. The others follow.');
   const offer = () => {
     const box = k.$('#jsave'); if (!box) return;
@@ -169,6 +184,7 @@ function jumper(evArg, matchArg, k) {
     else if (ready) { player.seekTo(at.t, true); player.playVideo(); }
     k.$('#jmatches').querySelectorAll('.jrow.on').forEach((r) => r.classList.remove('on'));
     k.$('#j' + i)?.classList.add('on'); offer();
+    if (saved(k, e.sku).marks.length === 1) help();
     k.$('.jstick').scrollIntoView({ block: 'nearest' });
   };
 
