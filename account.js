@@ -5,6 +5,7 @@
 const URL_ = 'https://ifajescvcqokgrtcdjzo.supabase.co';
 // The "anon" key is meant to be public. Database rules decide what each signed-in person can reach.
 const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlmYWplc2N2Y3Fva2dydGNkanpvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNzQzNTAsImV4cCI6MjExMjg1MDM1MH0.bVmlpgQyyVWOa-YZAa5HNuczyeevXSf1DYALauOBc6w';
+window.scoutBackend = { url: URL_, key: KEY };
 
 const read = (k, d) => { try { const v = localStorage.getItem('scout.' + k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const write = (k, v) => { try { localStorage.setItem('scout.' + k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
