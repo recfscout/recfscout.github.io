@@ -23,11 +23,12 @@ const lastDay = (e) => { const x = (D.info[e.id]?.e || '').slice(0, 10); return 
 function fmtRange(e, o = { month: 'short', day: 'numeric' }) {
   const end = lastDay(e);
   if (!e.start || end === e.start || parseDay(end) - parseDay(e.start) > 7 * 86400000) return fmtDate(e.start, o);
+  if (!o.year && end.slice(0, 4) !== e.start.slice(0, 4)) return `${fmtDate(e.start, o)} – ${fmtDate(end, o)}`; // otherwise both years are spelled out
   try { return new Intl.DateTimeFormat(undefined, o).formatRange(parseDay(e.start), parseDay(end)); } catch { return `${fmtDate(e.start, o)} to ${fmtDate(end, o)}`; }
 }
 // The last day for listing purposes: a weekend event is still on during its second day.
 const until = (e) => (parseDay(lastDay(e)) - parseDay(e.start) > 7 * 86400000 ? e.start : lastDay(e));
-const PROG = { ACH: 'Achieve', ENG: 'Engage', ADC: 'Aerial Drone', PRO: 'ADC Pro', INS: 'Inspire' };
+const PROG = { ACH: 'Achieve' }; // the app covers RECF Achieve only
 const ROUND = { 1: 'P', 2: 'Q', 3: 'QF', 4: 'SF', 5: 'F', 6: 'R16', 15: 'Top', 16: 'RR' };
 const store = {
   get(k, d) { try { const v = localStorage.getItem('scout.' + k); return v ? JSON.parse(v) : d; } catch { return d; } },
@@ -418,7 +419,7 @@ const saveNote = (t, n) => { const all = notes(); n.updated = new Date().toISOSt
 const starred = (t) => !!noteOf(t)?.star;
 
 // ------------------------------------------------------------------ small render helpers
-const tagP = (p) => `<span class="tag ${esc(p)}">${esc(p)}</span>`;
+const tagP = () => ''; // one program, so no need to label it
 const teamLink = (id, opts = {}) => { const t = D.teams.get(id); if (!t) return '?'; return `<a class="tm" href="#team-${t.id}">${esc(t.number)}</a>${opts.name !== false && t.name ? `<span class="nm">${esc(t.name)}</span>` : ''}`; };
 const teamChip = (id, me) => { const t = D.teams.get(id); return t ? `<a class="tm ${me && me.includes(id) ? 'me' : ''}" href="#team-${id}">${esc(t.number)}</a>` : ''; };
 const eventLink = (id) => { const e = D.events.get(id); return e ? `<a class="tm" href="#event-${id}" style="font-weight:600;white-space:normal">${esc(e.name)}</a>` : ''; };
@@ -450,7 +451,8 @@ function table(cols, rows, sortKey, id) {
 
 // ------------------------------------------------------------------ views
 const view = $('#view');
-const UI = store.get('ui', { prog: 'ACH', evTab: 'upcoming', evProg: '', evRegion: '' });
+const UI = store.get('ui', { evTab: 'upcoming', evRegion: '' });
+Object.assign(UI, { prog: 'ACH', skProg: 'ACH', evProg: '' }); // settings saved when the app had other programs
 const saveUI = () => store.set('ui', UI);
 let charts = [];
 
@@ -540,7 +542,7 @@ function viewHome() {
     <div class="homecol">
       ${recent ? `<details class="panel" ${UI.recentOpen ? 'open' : ''} id="recent"><summary><b>Recent</b></summary>${recent}</details>` : ''}
       <div class="panel"><h3>Favorites</h3>${teams.map(teamRow).join('')}${events.map(eventRow).join('') || (teams.length ? '' : '<p class="muted small">★ Star a team or event to pin it here.</p>')}</div>
-      <div class="panel"><h3>World skills rankings</h3>${['ACH', 'ENG', 'ADC'].map((p) => { const r = skillsBoard(p, '')[0]; return r ? `<div class="lead"><i>${tagP(p)}</i><div>${teamLink(r.t.id)}</div><b>${r.tot}</b></div>` : ''; }).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">View leaderboards</a></div>
+      <div class="panel"><h3>World skills rankings</h3>${skillsBoard('ACH', '').slice(0, 3).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${r.tot}</b></div>`).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">View leaderboards</a></div>
       <div class="panel"><h3>Upcoming</h3><div class="chips">${Object.entries(sets).map(([k, [l]]) => `<button class="chip" data-act="hometab" data-v="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>
         ${sets[on][1].slice(0, 8).map(eventRow).join('') || '<p class="muted small">Nothing here right now.</p>'}<a class="btn ghost more" href="#events" style="text-decoration:none">All events</a></div>
     </div>`;
@@ -592,7 +594,6 @@ function viewEvents() {
       <div class="search"><input id="hsearch" type="search" placeholder="Search teams or events" autocomplete="off" aria-label="Search teams and events"><div class="sres" hidden></div></div></section>
     <div class="filters ${filtersOpen || grade || UI.evType || UI.evRegion ? 'open' : ''}">
       <div class="seg"><button data-act="evtab" data-v="upcoming" aria-pressed="${UI.evTab === 'upcoming'}">Upcoming</button><button data-act="evtab" data-v="done" aria-pressed="${UI.evTab === 'done'}">Results</button></div>
-      ${pick('evProg', 'Program', 'All programs', Object.entries(PROG), UI.evProg)}
       ${pick('grade', 'Grade level', 'All grades', [['High School', 'High School'], ['Middle School', 'Middle School']], grade)}
       ${pick('evType', 'Event type', 'All types', types.map((t) => [t.k, t.label]), UI.evType)}
       ${pick('evRegion', 'Region', 'All regions', regions.map((r) => [r, r]), UI.evRegion)}
@@ -770,7 +771,7 @@ function skillsCard(prog) {
 }
 function viewSkills(prog) {
   setNav('skills');
-  prog = prog || UI.skProg || 'ACH'; if (UI.skProg !== prog) { UI.skProg = prog; UI.skPage = 0; UI.skRegion = ''; saveUI(); }
+  prog = 'ACH'; if (UI.skProg !== prog) { UI.skProg = prog; UI.skPage = 0; UI.skRegion = ''; saveUI(); }
   const grade = gradeSwitch(skillsBoard(prog, '').map((r) => r.t.id));
   const all = skillsBoard(prog, grade.on);
   const regions = [...new Set(all.map((r) => r.t.region).filter(Boolean))].sort();
@@ -780,7 +781,6 @@ function viewSkills(prog) {
   view.innerHTML = `
     <div class="seg boards"><a href="#rankings">Ratings</a><a href="#skills" aria-current="page">Skills</a></div>
     <div class="head"><div><h1>World skills rankings</h1><div class="sub">Best score from one event. Not an official RECF list.</div></div></div>
-    <div class="tabs">${['ACH', 'ENG', 'ADC', 'PRO'].map((p) => `<a href="#skills-${p}" aria-selected="${p === prog}">${esc(PROG[p])}</a>`).join('')}</div>
     <div class="chips">${grade.html}
       <select id="skRegion" aria-label="Region"><option value="">All regions</option>${regions.map((r) => `<option ${UI.skRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
       <input type="search" id="skQ" placeholder="Filter teams" value="${esc(UI.skQ || '')}" style="flex:1 1 200px"></div>
@@ -953,7 +953,7 @@ function drawCharts() { charts.forEach((c) => chartRO.unobserve(c)); charts = [.
 // ---- Rankings
 function viewRankings(prog) {
   setNav('rankings');
-  prog = prog || UI.prog || 'ACH'; UI.prog = prog; saveUI();
+  prog = 'ACH';
   const coop = progCoop(prog);
   const regions = new Set();
   let rows = [...seasonStats().values()].filter((s) => s.prog === prog && (s.games || s.opr != null || s.skills));
@@ -978,9 +978,8 @@ function viewRankings(prog) {
     <div class="seg boards"><a href="#rankings" aria-current="page">Ratings</a><a href="#skills">Skills</a></div>
     <div class="head"><div><h1>${esc(PROG[prog])} rankings</h1><div class="sub">${coop ? 'Ranked by OPR: points a team adds per match.' : 'Ranked by TrueSkill, from match wins and losses.'}</div></div></div>
     ${HELP}
-    <div class="tabs">${['ACH', 'ENG', 'ADC', 'PRO', 'INS'].map((p) => `<a href="#rankings-${p}" aria-selected="${p === prog}">${esc(PROG[p])}</a>`).join('')}</div>
     <div class="chips">${grade.html}<select id="rkRegion" aria-label="Region"><option value="">All regions</option>${[...regions].sort().map((r) => `<option ${UI.rkRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select><input type="search" id="rkQ" placeholder="Filter teams" value="${esc(UI.rkQ || '')}" style="flex:1 1 200px"></div>
-    <div class="panel">${rows.length ? table(cols, sorted.slice(page * 100, page * 100 + 100), key, 'rk') : '<div class="empty">No teams with results in this program yet.</div>'}
+    <div class="panel">${rows.length ? table(cols, sorted.slice(page * 100, page * 100 + 100), key, 'rk') : '<div class="empty">No teams with results yet.</div>'}
     ${sorted.length > 100 ? `<div class="pager"><span class="muted small">${page * 100 + 1}–${Math.min(sorted.length, page * 100 + 100)} of ${sorted.length}</span><button class="btn ghost" data-act="rkpage" data-v="${page - 1}" ${page === 0 ? 'disabled' : ''}>Previous</button><button class="btn ghost" data-act="rkpage" data-v="${page + 1}" ${(page + 1) * 100 >= sorted.length ? 'disabled' : ''}>Next</button></div>` : ''}</div>`;
 }
 
@@ -998,15 +997,15 @@ function meetings(red, blue) {
 }
 function viewPredict(seed) {
   setNav('predict');
-  const st = store.get('pred', null) || (() => {
-    const mine = Object.values(notes()).find((n) => n.star && ['ACH', 'ENG', 'ADC'].includes(n.prog));
+  const saved = store.get('pred', null);
+  const st = (saved?.prog === 'ACH' && saved) || (() => {
+    const mine = Object.values(notes()).find((n) => n.star && n.prog === 'ACH');
     return { prog: mine?.prog || 'ACH', red: [mine?.number || '', ''], blue: ['', ''] };
   })();
   if (seed) { const t = D.teams.get(seed); if (t) { st.prog = t.prog; st.red[0] = t.number; } }
   const coop = progCoop(st.prog);
   view.innerHTML = `
     <div class="head"><div><h1>Match predictor</h1><div class="sub">${coop ? 'Predicts the shared score of a partnership from each team\'s latest OPR.' : 'Predicts scores from each team\'s latest OPR, and the win chance from TrueSkill.'}</div></div></div>
-    <div class="chips">${['ACH', 'ENG', 'ADC'].map((p) => `<button class="chip" data-act="pprog" data-v="${p}" aria-pressed="${st.prog === p}">${esc(PROG[p])}</button>`).join('')}</div>
     <div id="pout" class="panel" style="margin-bottom:14px"></div>
     <form id="pform" class="vs" autocomplete="off">
       <div class="side r"><h3 class="red">${coop ? 'Partner 1' : 'Red alliance'}</h3><input id="r0" type="text" placeholder="Team number" value="${esc(st.red[0])}">${coop ? '' : `<input id="r1" type="text" placeholder="Team number" value="${esc(st.red[1])}">`}</div>

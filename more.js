@@ -298,9 +298,9 @@ function jumper(evArg, matchArg, k) {
 }
 
 // ------------------------------------------------------------------ team directory
-let tf = { prog: '', grade: '', region: '', q: '', n: 60 };
+let tf = { grade: '', region: '', q: '', n: 60 };
 function teams(a, b, k) {
-  const { D, esc, view, tagP, place, stat, PROG } = k;
+  const { D, esc, view, tagP, place, stat } = k;
   k.setNav('teams');
   const all = [...D.teams.values()].sort((x, y) => x.number.localeCompare(y.number, undefined, { numeric: true }));
   const regions = [...new Set(all.map((t) => t.region).filter(Boolean))].sort();
@@ -309,18 +309,18 @@ function teams(a, b, k) {
   view.innerHTML = `
     <div class="head"><div><h1>Teams</h1><div class="sub" id="tcount"></div></div></div>
     <input type="search" id="tq" class="wide" placeholder="Number, name or school" value="${esc(tf.q)}" aria-label="Search teams">
-    <div class="filters open">${pick('tprog', 'Program', 'All programs', Object.entries(PROG), tf.prog)}${pick('tgrade', 'Grade level', 'All grades', grades.map((g) => [g, g]), tf.grade)}${pick('tregion', 'Region', 'All regions', regions.map((r) => [r, r]), tf.region)}</div>
+    <div class="filters open">${pick('tgrade', 'Grade level', 'All grades', grades.map((g) => [g, g]), tf.grade)}${pick('tregion', 'Region', 'All regions', regions.map((r) => [r, r]), tf.region)}</div>
     <div class="panel"><div id="tlist"></div></div>`;
   const draw = () => {
     const q = tf.q.trim().toLowerCase();
-    const rows = all.filter((t) => (!tf.prog || t.prog === tf.prog) && (!tf.grade || t.grade === tf.grade) && (!tf.region || t.region === tf.region) && (!q || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q)));
+    const rows = all.filter((t) => (!tf.grade || t.grade === tf.grade) && (!tf.region || t.region === tf.region) && (!q || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q)));
     k.$('#tcount').textContent = `${rows.length.toLocaleString()} teams`;
     k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${t.id}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span><em>Skills<i>${s.skills || '–'}</i></em></a>`; }).join('') || '<div class="empty">No teams match.</div>')
       + (rows.length > tf.n ? '<button type="button" class="btn ghost more" id="tmore">Show more</button>' : '');
     k.$('#tmore')?.addEventListener('click', () => { tf.n += 60; draw(); });
   };
   const bind = (id, key, ev = 'change') => k.$('#' + id).addEventListener(ev, (x) => { tf = { ...tf, [key]: x.target.value, n: 60 }; draw(); });
-  bind('tq', 'q', 'input'); bind('tprog', 'prog'); bind('tgrade', 'grade'); bind('tregion', 'region');
+  bind('tq', 'q', 'input'); bind('tgrade', 'grade'); bind('tregion', 'region');
   draw();
 }
 
@@ -347,7 +347,6 @@ function insights(a, b, k) {
   const skill = k.skillsBoard(prog, '')[0];
   view.innerHTML = `
     <div class="head"><div><h1>Insights</h1><div class="sub">${esc(PROG[prog])}, this season</div></div></div>
-    <div class="tabs">${Object.entries(PROG).map(([p, l]) => `<a href="#insights-${p}" aria-selected="${p === prog}">${esc(l)}</a>`).join('')}</div>
     <div class="figs"><div class="f"><b>${matches.length.toLocaleString()}</b><span>matches played</span></div><div class="f"><b>${rated.length.toLocaleString()}</b><span>teams rated</span></div><div class="f"><b>${inProg.filter((e) => e.played).length}</b><span>of ${inProg.length} events played</span></div><div class="f"><b>${skill ? skill.tot : '–'}</b><span>best skills score</span></div></div>
     <div class="grid2 even">
       <div class="panel"><h3>Top 10 by ${ratingLabel(prog)}</h3>${rated.slice(0, 10).map((s, i) => `<div class="lead"><i>${i + 1}</i><div>${teamLink(s.id)}</div><b>${fmt1(s.rating)}</b></div>`).join('') || '<p class="muted small">No rated teams yet.</p>'}</div>
