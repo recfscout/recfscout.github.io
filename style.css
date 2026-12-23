@@ -23,8 +23,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .navin{max-width:1180px;margin:0 auto;display:flex;align-items:center;gap:8px;padding:8px 10px;min-height:56px;background:var(--card);border:1px solid var(--line);border-radius:16px}
 .band{padding-block:18px 48px;padding-inline:max(14px,env(safe-area-inset-left,0px));max-width:1200px;margin:0 auto}
 .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:18px;text-decoration:none;white-space:nowrap;flex:none}
-.brand svg{width:22px;height:22px}
-.lr{fill:var(--red)}.lb{fill:var(--blue)}
+.brand img{width:28px;height:28px}
 .ibtn{display:grid;place-items:center;width:40px;height:40px;flex:none;padding:0;border:1px solid var(--line);background:none;border-radius:10px;cursor:pointer;color:var(--ink);text-decoration:none}
 .ibtn:hover{background:var(--soft)}
 .ibtn svg,.links svg,.drawer svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
