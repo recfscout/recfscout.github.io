@@ -16,6 +16,16 @@ const clipsOf = (k, e) => k.D.info[e.id]?.c || [];
 const onlyClips = (k, e) => { const c = clipsOf(k, e), v = playable(k, e); return v.length > 0 && v.every((x) => c.includes(x)); };
 const schedule = (k, id) => (k.D.byEvent.get(id) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length));
 
+// Matches we have a time for that the official results leave out. Who played is not known, so they come without teams.
+const ROUNDS = { QF: 3, SF: 4, F: 5, R16: 6 };
+function unlisted(k, e, list) {
+  const have = new Set(list.map(k.matchName));
+  return (k.D.info[e.id]?.k || []).map((x) => x[1]).filter((n) => !have.has(n)).flatMap((n) => {
+    const [, round, inst, num] = /^(R16|QF|SF|F) (\d+)-(\d+)$/.exec(n) || [];
+    return round ? [{ ev: e.id, div: 1, round: ROUNDS[round], inst: +inst, num: +num, time: null, scored: false, red: [], blue: [], unlisted: true }] : [];
+  });
+}
+
 let player = null, ready = false, current = null, turn = 0, watching = null, onKey = null;
 function youtube() {
   return (youtube.p ||= new Promise((resolve, reject) => {
@@ -77,6 +87,7 @@ function jumper(evArg, matchArg, k) {
   const e = D.events.get(+evArg);
   if (!e) return picker(k);
   let list = schedule(k, e.id).map((m) => ({ ...m })), live = null;
+  list.push(...unlisted(k, e, list));
   const oneDay = k.lastDay(e) === e.start;
   const day = (m) => (k.goodTime(m) ? new Date(ms(m)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '');
   const lengths = k.store.get('lengths', {});
@@ -102,7 +113,15 @@ function jumper(evArg, matchArg, k) {
       <p class="small muted" id="jkey" style="margin:10px 0 0"></p></div></div>
     <div id="jsources" style="margin-top:14px"></div>`;
   const say = (t) => { const el = k.$('#jmsg'); if (el) el.textContent = t; };
-  const broken = () => say('YouTube would not play this video here. Use the link under Streams to open it on YouTube.');
+  // Some owners only let a video play on YouTube itself. Those open there, at the match.
+  const outside = new Set(D.info[e.id]?.o || []);
+  const onYouTube = (v, t) => `https://www.youtube.com/watch?v=${v}${t ? `&t=${Math.floor(t)}s` : ''}`;
+  const show = (v, t) => {
+    k.$('#nudge').style.display = outside.has(v) ? 'none' : '';
+    if (!outside.has(v)) return load(k, v, t, () => { outside.add(v); if (here()) { show(v, t); matches(); help(); } });
+    turn++; ready = false; player = null; current = v;
+    k.$('#player').innerHTML = `<div class="empty"><p>This video only plays on YouTube.</p><a class="btn" target="_blank" rel="noopener noreferrer" href="${onYouTube(v, t)}">${t != null && last != null && list[last] ? `Watch ${esc(matchName(list[last]))} on YouTube` : 'Open on YouTube'}</a></div>`;
+  };
 
   const sources = () => {
     const links = linksOf(k, e), ids = playable(k, e), own = saved(k, e.sku).added;
@@ -134,8 +153,10 @@ function jumper(evArg, matchArg, k) {
       if (d && d !== lastDay) { html += `<div class="jday">${esc(d)}</div>`; lastDay = d; }
       const score = !m.scored ? '' : !played(m) ? 'Not played' : `${m.rs}${m.bs != null ? '–' + m.bs : ''}`;
       const vs = m.blue.length ? ` <span class="muted small">vs</span> ${side(m.blue, 'blue')}` : '';
-      html += `<div class="jrow ${i === last ? 'on' : ''}" id="j${i}"><div><b class="mn">${esc(matchName(m))}</b> <span class="muted small">${[k.goodTime(m) ? esc(clock(m)) : '', score].filter(Boolean).join(' · ')}</span><div>${side(m.red, 'red')}${vs}</div></div>
-        <div class="acts"><button type="button" class="btn ${at && !at.exact ? 'guess' : ''}" data-play="${i}" ${at ? '' : 'disabled'} aria-label="Watch ${esc(matchName(m))}">▶ ${at ? (at.exact ? '' : '~') + hms(at.t) : ''}${at?.by === 'result' ? ' <small>⏱</small>' : ''}</button><button type="button" class="btn ghost" data-mark="${i}">${at?.exact ? 'Re-sync' : 'Sync'}</button>${at?.by === 'own' ? `<button type="button" class="icon" data-unmark="${i}" aria-label="Remove your sync for ${esc(matchName(m))}">✕</button>` : ''}</div></div>`;
+      html += `<div class="jrow ${i === last ? 'on' : ''}" id="j${i}"><div><b class="mn">${esc(matchName(m))}</b> <span class="muted small">${[k.goodTime(m) ? esc(clock(m)) : '', score].filter(Boolean).join(' · ')}</span><div>${m.unlisted ? '<span class="muted small">Not in the official results</span>' : side(m.red, 'red') + vs}</div></div>
+        <div class="acts">`;
+      if (at && outside.has(at.v)) { html += `<a class="btn" target="_blank" rel="noopener noreferrer" href="${onYouTube(at.v, at.t)}" aria-label="Watch ${esc(matchName(m))} on YouTube">▶ ${hms(at.t)} ↗</a></div></div>`; return; }
+      html += `<button type="button" class="btn ${at && !at.exact ? 'guess' : ''}" data-play="${i}" ${at ? '' : 'disabled'} aria-label="Watch ${esc(matchName(m))}">▶ ${at ? (at.exact ? '' : '~') + hms(at.t) : ''}${at?.by === 'result' ? ' <small>⏱</small>' : ''}</button><button type="button" class="btn ghost" data-mark="${i}">${at?.exact ? 'Re-sync' : 'Sync'}</button>${at?.by === 'own' ? `<button type="button" class="icon" data-unmark="${i}" aria-label="Remove your sync for ${esc(matchName(m))}">✕</button>` : ''}</div></div>`;
     });
     k.$('#jmatches').innerHTML = html || '<p class="muted small">No matches found.</p>';
     const some = (f) => spots.some((s) => s && f(s));
@@ -155,6 +176,7 @@ function jumper(evArg, matchArg, k) {
   };
   const help = () => say(!playable(k, e).length ? 'Add a YouTube video link to start.'
     : live?.live ? 'Live: each match gets a ⏱ timestamp as its result comes in.'
+    : playable(k, e).every((v) => outside.has(v)) ? 'This video only plays on YouTube. Press ▶ on a match and it opens there at the right moment.'
     : onlyClips(k, e) && !saved(k, e.sku).marks.length ? 'No livestream here, but teams filmed some of the matches. Press ▶ on one that has a time.'
     : D.info[e.id]?.k?.length && !saved(k, e.sku).marks.length ? 'Timestamps are filled in. Press ▶ on any match; if it lands early or late, nudge and press Save.'
     : saved(k, e.sku).marks.length > 1 ? 'Press ▶ to jump to a match. Landed early or late? Nudge the video, then press Save.'
@@ -162,10 +184,11 @@ function jumper(evArg, matchArg, k) {
       : 'To sync: find any match in the video, pause where it starts, then press Sync beside that match. The others follow.');
   const offer = () => {
     const box = k.$('#jsave'); if (!box) return;
-    box.hidden = last == null || !list[last];
+    box.hidden = last == null || !list[last] || outside.has(current);
     if (!box.hidden) k.$('#jsavebtn').textContent = `Save this as the start of ${matchName(list[last])}`;
   };
   const mark = (i) => {
+    if (outside.has(current)) return say('This video only plays on YouTube, so matches cannot be synced here.');
     if (!player || !ready) return say('Wait for the video to load first.');
     const t = player.getCurrentTime();
     if (!t) return say('Play the video to the start of that match first.');
@@ -183,7 +206,7 @@ function jumper(evArg, matchArg, k) {
     const at = spots[i];
     if (!at) return;
     last = i; history.replaceState(history.state, '', `#jumper-${e.id}-${i}`);
-    if (at.v !== current || !player) { load(k, at.v, at.t, broken); sources(); }
+    if (at.v !== current || !player) { show(at.v, at.t); sources(); }
     else if (ready) { player.seekTo(at.t, true); player.playVideo(); }
     k.$('#jmatches').querySelectorAll('.jrow.on').forEach((r) => r.classList.remove('on'));
     k.$('#j' + i)?.classList.add('on'); offer();
@@ -193,8 +216,8 @@ function jumper(evArg, matchArg, k) {
 
   matches(); help();
   const first = playable(k, e)[0], at = last != null && spots[last];
-  if (at) load(k, at.v, at.t, broken);
-  else if (first) load(k, first, null, broken);
+  if (at) show(at.v, at.t);
+  else if (first) show(first, null);
   else { current = null; k.$('#player').innerHTML = '<div class="empty">No video yet.</div>'; }
   sources(); offer();
   // On a wide screen the match list scrolls by itself: move only the list. On a phone the video comes first, so stay there.
@@ -319,11 +342,11 @@ function jumper(evArg, matchArg, k) {
     if (!v) return say('That is not a YouTube video link. Open the video itself and copy its address.');
     const s = saved(k, e.sku);
     keep(k, e.sku, { ...s, added: [...new Set([...s.added, `https://www.youtube.com/watch?v=${v}`])] });
-    load(k, v, null, broken); sources(); matches(); help();
+    show(v, null); sources(); matches(); help();
   });
   k.$('#jsources').addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
-    if (b.dataset.v) { load(k, b.dataset.v, null, broken); sources(); }
+    if (b.dataset.v) { show(b.dataset.v, null); sources(); }
     if (b.dataset.drop) {
       const s = saved(k, e.sku), v = videoId(b.dataset.drop);
       keep(k, e.sku, { added: s.added.filter((u) => u !== b.dataset.drop), marks: s.marks.filter((a) => a.v !== v) });
