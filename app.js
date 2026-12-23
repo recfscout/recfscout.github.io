@@ -1101,7 +1101,7 @@ function viewRegions() {
   const all = regionBoard(grade.on), rows = all.filter((r) => r.n), few = all.filter((r) => !r.n);
   const key = UI.rgSort || 'top';
   const max = rows[0]?.top || 1;
-  const link = (r) => `<a class="tm" href="#rankings" data-act="region" data-v="${esc(r.region)}">${esc(r.region)}</a>`;
+  const link = (r) => `<a class="tm" href="#region-${encodeURIComponent(r.region)}">${esc(r.region)}</a>`;
   const cols = [
     { k: 'n', h: '#', n: 1, r: (r) => r.n },
     { k: 'region', h: 'Region', r: (r) => `${link(r)}<span class="nm">Best: ${esc(D.teams.get(r.best.id).number)}, ${fmt1(r.best.rating)}</span>` },
@@ -1113,7 +1113,7 @@ function viewRegions() {
   ];
   view.innerHTML = `
     ${boards('regions')}
-    <div class="head"><div><h1>Toughest regions</h1><div class="sub">Average TrueSkill of each region's 10 best teams. Tap a region to see its teams.</div></div></div>
+    <div class="head"><div><h1>Toughest regions</h1><div class="sub">Average TrueSkill of each region's 10 best teams. Pick a region to see its teams.</div></div></div>
     <details class="help"><summary>What do these numbers mean?</summary><dl>
       <dt>Top 10</dt><dd>How strong the region's ten best teams are, on average. This sets the order.</dd>
       <dt>All teams</dt><dd>The average for every rated team there. A high number means few easy matches.</dd>
@@ -1122,6 +1122,34 @@ function viewRegions() {
     ${grade.html ? `<div class="chips">${grade.html}</div>` : ''}
     <div class="panel rgpanel">${rows.length ? table(cols, sortTable(rows, cols, key), key, 'rg') : '<div class="empty">No region has 10 rated teams yet.</div>'}</div>
     ${few.length ? `<p class="muted small rgfew">Not placed, because fewer than 10 teams have a rating: ${few.sort((a, b) => a.region.localeCompare(b.region)).map((r) => `${link(r)} (${r.rated})`).join(', ')}.</p>` : ''}`;
+}
+// Everyone in one region. Teams with no results yet come last.
+let rtAll = '';
+function viewRegion(region) {
+  setNav('rankings');
+  const stats = seasonStats();
+  let rows = [...D.teams.values()].filter((t) => t.region === region && t.prog === 'ACH').map((t) => ({ ...stats.get(t.id), id: t.id }));
+  if (!rows.length) return notFound('region');
+  const grade = gradeSwitch(rows.map((s) => s.id));
+  if (grade.on) rows = rows.filter((s) => D.teams.get(s.id).grade === grade.on);
+  const played = (s) => s.games || s.skills;
+  const spot = regionBoard(grade.on).find((r) => r.region === region), active = rows.filter(played).length;
+  const key = UI.rtSort || 'rating';
+  const cols = [
+    { k: 'n', h: '#', n: 1, r: (s) => s.n },
+    { k: 'team', h: 'Team', r: (s) => teamLink(s.id), v: (s) => D.teams.get(s.id).number, asc: true },
+    { k: 'skills', h: 'Skills', n: 1, r: (s) => s.skills || '–', v: (s) => s.skills || null },
+    { k: 'rating', h: 'TrueSkill', n: 1, r: (s) => (s.rating == null ? '–' : `<b>${fmt1(s.rating)}</b>`), v: (s) => s.rating },
+    { k: 'rec', h: 'W-L-T', n: 1, r: (s) => (s.games ? `${s.w}-${s.l}-${s.t}` : '–'), v: (s) => (s.games ? s.winPct : null) },
+  ];
+  rows.sort((a, b) => !!played(b) - !!played(a) || (b.rating ?? -99) - (a.rating ?? -99) || D.teams.get(a.id).number.localeCompare(D.teams.get(b.id).number, undefined, { numeric: true }));
+  const sorted = sortTable(rows, cols, key).map((s, i) => ({ ...s, n: i + 1 })), shown = rtAll === region ? sorted : sorted.slice(0, 100);
+  view.innerHTML = `
+    <a class="muted" href="#regions">All regions</a>
+    <div class="head"><div><h1>${esc(region)}</h1><div class="sub">${count(rows.length, 'team')}, ${active} with results${spot?.n ? `. Number ${spot.n} of the toughest regions, with a top 10 average of ${fmt1(spot.top)}` : ''}.</div></div></div>
+    ${HELP}
+    ${grade.html ? `<div class="chips">${grade.html}</div>` : ''}
+    <div class="panel">${table(cols, shown, key, 'rt')}${shown.length < sorted.length ? `<button type="button" class="btn ghost" data-act="rtall" data-v="${esc(region)}">Show all ${sorted.length}</button>` : ''}</div>`;
 }
 function viewRankings(prog) {
   setNav('rankings');
@@ -1283,6 +1311,7 @@ function route() {
   if (name === 'rankings') return viewRankings(a);
   if (name === 'skills') return viewSkills(a);
   if (name === 'regions') return viewRegions();
+  if (name === 'region') { try { return viewRegion(decodeURIComponent(h.slice(7))); } catch { return notFound('region'); } }
   if (name === 'predict') return viewPredict(a ? +a : null);
   if (name === 'compare') return viewCompare(a ? +a : null);
   if (name === 'notes') return viewNotes();
@@ -1301,8 +1330,11 @@ async function copyText(text, msgEl) {
 }
 
 document.addEventListener('click', (e) => {
+  // The whole row of a region opens it, not just its name.
+  const rg = !e.target.closest('a') && e.target.closest('[data-tbl=rg] tbody tr');
+  if (rg) { location.hash = rg.querySelector('a').getAttribute('href'); return; }
   const th = e.target.closest('th[data-sort]');
-  if (th) { const tbl = th.closest('table').dataset.tbl; const k = th.dataset.sort; ({ et: () => (UI.etSort = k), es: () => (UI.esSort = k), rg: () => (UI.rgSort = k), fp: () => (UI.fpSort = k), rk: () => ((UI.rkSort = k), (UI.rkPage = 0)) })[tbl]?.(); saveUI(); return rerender(); }
+  if (th) { const tbl = th.closest('table').dataset.tbl; const k = th.dataset.sort; ({ et: () => (UI.etSort = k), es: () => (UI.esSort = k), rg: () => (UI.rgSort = k), rt: () => (UI.rtSort = k), fp: () => (UI.fpSort = k), rk: () => ((UI.rkSort = k), (UI.rkPage = 0)) })[tbl]?.(); saveUI(); return rerender(); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, team = b.dataset.team ? D.teams.get(+b.dataset.team) : null;
   if (act === 'hometab') { UI.homeTab = b.dataset.v; saveUI(); return rerender(); }
@@ -1311,7 +1343,7 @@ document.addEventListener('click', (e) => {
   if (act === 'evclear') { evShown = 40; evQ = evMonth = evDay = ''; UI.evType = UI.evRegion = UI.grade = ''; saveUI(); return rerender(); }
   if (act === 'evtab') { evShown = 40; evMonth = evDay = ''; UI.evTab = b.dataset.v; saveUI(); return rerender(); }
   if (act === 'evt') { location.hash = `event-${b.dataset.ev}-${b.dataset.v}`; return; }
-  if (act === 'region') { UI.rkRegion = b.dataset.v; UI.rkPage = 0; UI.rkQ = ''; UI.rkSort = 'rating'; return saveUI(); } // the link then opens Ratings
+  if (act === 'rtall') { rtAll = b.dataset.v; return rerender(); }
   if (act === 'sksort') { UI.skSort = b.dataset.v; UI.skPage = 0; saveUI(); rerender(); document.querySelector(`.sksort.${UI.skSort}`)?.focus({ preventScroll: true }); return; }
   if (act === 'skpage') { UI.skPage = +b.dataset.v; saveUI(); return rerender(); }
   if (act === 'grade') { evShown = 40; UI.grade = b.dataset.v; UI.rkPage = 0; UI.skPage = 0; UI.skRegion = ''; saveUI(); return rerender(); }
