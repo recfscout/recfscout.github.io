@@ -753,9 +753,10 @@ function renderMatches(id) {
 }
 
 function eventSkills(id) {
-  const rows = (D.skillE.get(id) || []).filter((s) => D.teams.has(s.team) && s.tot > 0 && gradeKeep(s.team)).sort((a, b) => b.tot - a.tot || b.pr - a.pr).map((s, i) => ({ ...s, n: i + 1 }));
+  const by = SK_SORT[UI.esSort] ? UI.esSort : 'tot';
+  const rows = skillSort((D.skillE.get(id) || []).filter((s) => D.teams.has(s.team) && s.tot > 0 && gradeKeep(s.team)).sort((a, b) => b.tot - a.tot || b.pr - a.pr), by).map((s, i) => ({ ...s, n: i + 1 }));
   if (!rows.length) return '<div class="empty">No skills scores published for this event.</div>';
-  return `<div class="panel">${table([{ h: '#', n: 1, r: (s) => s.n }, { h: 'Team', r: (s) => teamLink(s.team) }, { h: 'Score', n: 1, r: (s) => `<b>${s.tot}</b>` }, { h: 'Driver', n: 1, hide: 1, r: (s) => s.dr || '–' }, { h: 'Programming', n: 1, r: (s) => s.pr || '–' }], rows)}</div>`;
+  return `<div class="panel">${table([{ h: '#', n: 1, r: (s) => s.n }, { h: 'Team', r: (s) => teamLink(s.team) }, { k: 'dr', h: 'Driver', n: 1, v: 1, r: (s) => s.dr || '–' }, { k: 'pr', h: 'Auto', n: 1, v: 1, r: (s) => s.pr || '–' }, { k: 'tot', h: 'Total', n: 1, v: 1, r: (s) => `<b>${s.tot}</b>` }], rows, by, 'es')}</div>`;
 }
 
 // Before an event: the season-best skills of everyone signed up.
@@ -793,28 +794,33 @@ function skillsCard(prog) {
   return `<div class="panel"><h3>Top ${esc(PROG[prog])}${inGrade.length ? ` ${esc(UI.grade.toLowerCase())}` : ''} skills</h3>${top.map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${r.tot}</b></div>`).join('') || '<p class="muted small">No skills scores yet.</p>'}
     <a class="btn ghost more" href="#skills-${prog}">All skills rankings</a></div>`;
 }
+// Skills can be ordered by total, driver or autonomous score; ties fall back to the total.
+const SK_SORT = { tot: 'Total', dr: 'Driver', pr: 'Auto' };
+const skillSort = (rows, k) => (k === 'tot' ? rows : [...rows].sort((a, b) => b[k] - a[k] || b.tot - a.tot));
+const skillBar = (r, max) => `<span class="skbar" aria-hidden="true"><i style="width:${(r.dr / max) * 100}%"></i><i style="width:${(r.pr / max) * 100}%"></i></span>`;
+const skillHead = (k, on) => `<th class="n" aria-sort="${on === k ? 'descending' : 'none'}"><button type="button" class="sksort ${k}" data-act="sksort" data-v="${k}">${SK_SORT[k]}</button></th>`;
 function viewSkills(prog) {
-  setNav('skills');
+  setNav('rankings');
   prog = 'ACH'; if (UI.skProg !== prog) { UI.skProg = prog; UI.skPage = 0; UI.skRegion = ''; saveUI(); }
   const grade = gradeSwitch(skillsBoard(prog, '').map((r) => r.t.id));
-  const all = skillsBoard(prog, grade.on);
+  const board = skillsBoard(prog, grade.on);
+  const by = SK_SORT[UI.skSort] ? UI.skSort : 'tot';
+  const all = skillSort(board, by).map((r, i) => ({ ...r, n: i + 1 }));
+  const max = board[0]?.tot || 1;
   const regions = [...new Set(all.map((r) => r.t.region).filter(Boolean))].sort();
   const q = (UI.skQ || '').toLowerCase();
   const rows = all.filter((r) => (!UI.skRegion || r.t.region === UI.skRegion) && (!q || `${r.t.number} ${r.t.name} ${r.t.org}`.toLowerCase().includes(q)));
   const page = Math.min(UI.skPage || 0, Math.max(0, Math.ceil(rows.length / 100) - 1));
+  const top = page === 0 && !q && rows.length > 3 ? rows.slice(0, 3) : [];
+  const list = rows.slice(page * 100 + top.length, page * 100 + 100);
   view.innerHTML = `
     <div class="seg boards"><a href="#rankings">Ratings</a><a href="#skills" aria-current="page">Skills</a></div>
-    <div class="head"><div><h1>World skills rankings</h1><div class="sub">Best score from one event. Not an official RECF list.</div></div></div>
+    <div class="head"><div><h1>World skills rankings</h1><div class="sub">Each team's best run at one event. Not an official RECF list.</div></div></div>
     <div class="chips">${grade.html}
       <select id="skRegion" aria-label="Region"><option value="">All regions</option>${regions.map((r) => `<option ${UI.skRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
       <input type="search" id="skQ" placeholder="Filter teams" value="${esc(UI.skQ || '')}" style="flex:1 1 200px"></div>
-    <div class="panel">${rows.length ? table([
-      { h: '#', n: 1, r: (r) => r.rank },
-      { h: 'Team', r: (r) => teamLink(r.t.id) },
-      { h: 'Score', n: 1, r: (r) => `<b class="num">${r.tot}</b>` },
-      { h: 'Driver', n: 1, r: (r) => r.dr || '–' },
-      { h: 'Prog.', n: 1, r: (r) => r.pr || '–' },
-    ], rows.slice(page * 100, page * 100 + 100)) : '<div class="empty">No skills scores match these filters.</div>'}
+    ${top.length ? `<ol class="sktop">${top.map((r) => `<li><a href="#team-${r.t.id}"><span class="skn">${r.n}</span><span class="skwho"><b>${esc(r.t.number)}</b><span>${esc(r.t.name || '')}</span></span><strong>${r[by]}</strong>${skillBar(r, max)}<span class="skparts"><span class="dr">Driver ${r.dr || '–'}</span><span class="pr">Auto ${r.pr || '–'}</span>${by === 'tot' ? '' : `<span>Total ${r.tot}</span>`}</span></a></li>`).join('')}</ol>` : ''}
+    <div class="panel skpanel">${rows.length ? `<table class="sk by-${by}"><thead><tr><th class="n">#</th><th>Team</th><th class="hide-s" aria-hidden="true"></th>${skillHead('dr', by)}${skillHead('pr', by)}${skillHead('tot', by)}</tr></thead><tbody>${list.map((r) => `<tr><td class="n">${r.n}</td><td>${teamLink(r.t.id)}</td><td class="hide-s">${skillBar(r, max)}</td><td class="n dr">${r.dr || '–'}</td><td class="n pr">${r.pr || '–'}</td><td class="n tot">${r.tot}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">No skills scores match these filters.</div>'}
     ${rows.length > 100 ? `<div class="pager"><span class="muted small">${page * 100 + 1}–${Math.min(rows.length, page * 100 + 100)} of ${rows.length}</span><button class="btn ghost" data-act="skpage" data-v="${page - 1}" ${page === 0 ? 'disabled' : ''}>Previous</button><button class="btn ghost" data-act="skpage" data-v="${page + 1}" ${(page + 1) * 100 >= rows.length ? 'disabled' : ''}>Next</button></div>` : ''}</div>`;
 }
 
@@ -1153,7 +1159,7 @@ async function copyText(text, msgEl) {
 
 document.addEventListener('click', (e) => {
   const th = e.target.closest('th[data-sort]');
-  if (th) { const tbl = th.closest('table').dataset.tbl; const k = th.dataset.sort; ({ et: () => (UI.etSort = k), fp: () => (UI.fpSort = k), rk: () => ((UI.rkSort = k), (UI.rkPage = 0)) })[tbl]?.(); saveUI(); return rerender(); }
+  if (th) { const tbl = th.closest('table').dataset.tbl; const k = th.dataset.sort; ({ et: () => (UI.etSort = k), es: () => (UI.esSort = k), fp: () => (UI.fpSort = k), rk: () => ((UI.rkSort = k), (UI.rkPage = 0)) })[tbl]?.(); saveUI(); return rerender(); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, team = b.dataset.team ? D.teams.get(+b.dataset.team) : null;
   if (act === 'hometab') { UI.homeTab = b.dataset.v; saveUI(); return rerender(); }
@@ -1162,6 +1168,7 @@ document.addEventListener('click', (e) => {
   if (act === 'evclear') { evShown = 40; evQ = evMonth = ''; UI.evType = UI.evRegion = UI.grade = ''; saveUI(); return rerender(); }
   if (act === 'evtab') { evShown = 40; evMonth = ''; UI.evTab = b.dataset.v; saveUI(); return rerender(); }
   if (act === 'evt') { location.hash = `event-${b.dataset.ev}-${b.dataset.v}`; return; }
+  if (act === 'sksort') { UI.skSort = b.dataset.v; UI.skPage = 0; saveUI(); rerender(); document.querySelector(`.sksort.${UI.skSort}`)?.focus({ preventScroll: true }); return; }
   if (act === 'skpage') { UI.skPage = +b.dataset.v; saveUI(); return rerender(); }
   if (act === 'grade') { evShown = 40; UI.grade = b.dataset.v; UI.rkPage = 0; UI.skPage = 0; UI.skRegion = ''; saveUI(); return rerender(); }
   if (act === 'rkpage') { UI.rkPage = +b.dataset.v; saveUI(); return rerender(); }
