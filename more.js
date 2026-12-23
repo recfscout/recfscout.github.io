@@ -41,10 +41,12 @@ async function load(k, id, start, onError) {
 
 // Where in which video a match is. Marks pin a match to a moment in a video; between two marks the
 // offset slides from one to the other (events drift), and past the ends the nearest mark's offset holds.
-const nameOf = (m) => (m.round === 2 ? 'Q' + m.num : null);
+const elim = (m) => m.round !== 2;
+// Both alliances on zero means it was never played (events often stop quals early).
+const played = (m) => m.scored && !(!m.rs && !m.bs);
 // Timestamps that come with the event (checked by hand), placed by match name.
 function presets(k, e, list) {
-  return (k.D.info[e.id]?.k || []).map(([v, name, t]) => { const m = list.find((x) => nameOf(x) === name); return m && m.time ? { v, m: ms(m), t } : null; }).filter(Boolean);
+  return (k.D.info[e.id]?.k || []).map(([v, name, t]) => { const m = list.find((x) => k.matchName(x) === name); return m && m.time ? { v, m: ms(m), t, elim: elim(m) } : null; }).filter(Boolean);
 }
 // A result appears when a match has just ended and been entered: about this long after it started.
 const RESULT_LAG = 190;
@@ -56,23 +58,26 @@ function fromResult(live, m, ids) {
 }
 
 // Marks, best first: the viewer's own, then hand-checked ones, then result times.
-function spot(k, e, m, shared, live) {
+// Quals and elims are placed only from their own marks: alliance selection sits between them for an
+// unknown time, and elim "scheduled" times are placeholders.
+function spot(k, e, m, shared, live, list) {
   const t = ms(m);
   if (t == null) return null;
   const ids = playable(k, e);
-  const own = saved(k, e.sku).marks;
+  const own = saved(k, e.sku).marks.map((a) => ({ ...a, elim: list.some((x) => elim(x) && ms(x) === a.m) }));
   const all = [...own, ...shared.filter((s) => !own.some((o) => o.v === s.v && Math.abs(o.m - s.m) < 60000))];
   const mine = own.some((a) => ids.includes(a.v) && Math.abs(a.m - t) < 1000);
   const timed = !mine && fromResult(live, m, ids);
   if (timed) return { v: timed.v, t: Math.max(0, timed.t - LEAD), exact: true, timed: true };
-  const near = all.filter((a) => ids.includes(a.v) && Math.abs(t - a.m) < SAME_DAY);
+  if (!mine && !played(m)) return null;
+  const near = all.filter((a) => a.elim === elim(m) && ids.includes(a.v) && Math.abs(t - a.m) < SAME_DAY);
   if (!near.length) return null;
   const closest = near.slice().sort((x, y) => Math.abs(t - x.m) - Math.abs(t - y.m))[0];
   const same = near.filter((a) => a.v === closest.v).sort((x, y) => x.m - y.m);
   const off = (a) => a.t - a.m / 1000;
   const lo = same.filter((a) => a.m <= t).pop(), hi = same.find((a) => a.m >= t);
   let at;
-  if (lo && hi && hi.m > lo.m) at = t / 1000 + off(lo) + ((t - lo.m) / (hi.m - lo.m)) * (off(hi) - off(lo));
+  if (lo && hi) at = hi.m > lo.m ? t / 1000 + off(lo) + ((t - lo.m) / (hi.m - lo.m)) * (off(hi) - off(lo)) : lo.t; // on a timed match: use its time
   else {
     // Past either end of the synced matches: keep the pace the video has been running at, if two
     // marks far enough apart show it (streams often run slower than the schedule). Else keep the offset.
@@ -81,6 +86,8 @@ function spot(k, e, m, shared, live) {
     const ref = !hi ? q : p;
     at = pace > 0.7 && pace < 3 ? ref.t + ((t - ref.m) / 1000) * pace : t / 1000 + off(closest);
   }
+  // A qual cannot fall after the elims have started in the same video.
+  if (!mine && !elim(m) && all.some((a) => a.elim && a.v === closest.v && Math.abs(t - a.m) < SAME_DAY && at >= a.t)) return null;
   return { v: closest.v, t: Math.max(0, at - LEAD), exact: Math.abs(closest.m - t) < 1000 };
 }
 const hms = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
@@ -113,7 +120,7 @@ function jumper(evArg, matchArg, k) {
   if (!e) return picker(k);
   let list = schedule(k, e.id).map((m) => ({ ...m })), live = null, shared = presets(k, e, list);
   const day = (m) => (m.time ? new Date(m.time + 'Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Time not set');
-  let q = '', kind = '', last = matchArg != null && list[+matchArg] ? +matchArg : null, spots = [];
+  let length = 0, q = '', kind = '', last = matchArg != null && list[+matchArg] ? +matchArg : null, spots = [];
   view.innerHTML = `
     <div class="head"><div><div class="sub" style="margin:0 0 8px"><a href="#jumper">All streams</a></div><h1>${esc(e.name)}</h1><div class="sub">${esc(fmtDate(e.start, { month: 'short', day: 'numeric', year: 'numeric' }))} · <a href="#event-${e.id}">Event page</a></div></div></div>
     <div class="jstick">
@@ -152,7 +159,11 @@ function jumper(evArg, matchArg, k) {
     return matchName(m).toLowerCase().replace(/\s/g, '').startsWith(t) || m.red.concat(m.blue).some((x) => D.teams.get(x)?.number.toLowerCase().startsWith(t));
   };
   const matches = () => {
-    spots = list.map((m) => spot(k, e, m, shared, live));
+    spots = list.map((m) => {
+      const at = spot(k, e, m, shared, live, list);
+      // Never offer a time past the end of the video.
+      return at && at.v === current && length > 60 && !live?.live && at.t > length - 20 ? null : at;
+    });
     const side = (ids, c) => `<span class="${c}">${ids.map((t) => teamLink(t, { name: false })).join(' ')}</span>`;
     let lastDay = '', html = '';
     list.forEach((m, i) => {
@@ -259,6 +270,8 @@ function jumper(evArg, matchArg, k) {
   watching = setInterval(() => {
     if (!k.$('#jmatches')) return clearInterval(watching);
     if (!ready || !player?.getCurrentTime) return;
+    const d = player.getDuration?.() || 0;
+    if (Math.abs(d - length) > 60 && !live?.live) { length = d; matches(); }
     // While a stream is live its length is the time since it began, which pins the video to the clock.
     if (current && player.getVideoData?.().isLive && player.getDuration() > 60) {
       const starts = k.store.get('starts', {});
