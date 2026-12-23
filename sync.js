@@ -95,8 +95,9 @@ function fromResults(list, live, ids) {
    anchors: [{ i: index in list, v, t, by: 'own' | 'hand' | 'result' }]
    ids:     videos that can be played
    lengths: { video: seconds } where known
+   clips:   videos of one match only, which say nothing about when the others were
    live:    the videos still being streamed, as { video: startedAt } (matches not played yet get no time) */
-function place(list, anchors, { oneDay = true, ids = [], lengths = {}, live = null, now = Date.now() } = {}) {
+function place(list, anchors, { oneDay = true, ids = [], lengths = {}, clips = [], live = null, now = Date.now() } = {}) {
   const line = layout(list, oneDay), known = new Map();
   for (const a of anchors) {
     if (!ids.includes(a.v) || !line[a.i]) continue;
@@ -123,6 +124,7 @@ function place(list, anchors, { oneDay = true, ids = [], lengths = {}, live = nu
     if (!ran(m, i) && !live) return null;
     const { part, x } = line[i], options = [];
     for (const v of ids) {
+      if (clips.includes(v)) continue;
       const near = groups.get(`${part}|${v}`);
       if (near?.length) options.push({ v, near, d: Math.min(...near.map((a) => Math.abs(a.x - x))) });
     }

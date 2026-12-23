@@ -791,7 +791,7 @@ const chance = (p) => `<b class="${p >= 0.5 ? 'red' : 'blue'}">${p >= 0.5 ? 'Red
 function matchTable(ms, me) {
   const coop = ms.every(isCoop);
   const side = (ids) => ids.map((t) => teamChip(t, me)).join('');
-  const video = new Map([...new Set(ms.map((m) => m.ev))].map((id) => [id, hasVideo(id)]));
+  const video = new Map([...new Set(ms.map((m) => m.ev))].map((id) => [id, hasVideo(id) && (window.scoutMore.onlyClips(id, kit) ? (m) => D.info[id].k.some((x) => x[1] === matchName(m)) : () => true)]));
   const days = new Set(ms.filter(goodTime).map(dayOf));
   let day = '';
   const rows = ms.map((m) => {
@@ -810,14 +810,14 @@ function matchTable(ms, me) {
       score = `<span class="box r est">${fmt0(est.rs)}</span><span class="box b est">${fmt0(est.bs)}</span>`;
       pick = chance(est.p);
     } else score = '–';
-    const watch = m.scored && (m.rs || m.bs) && m.round !== 1 && video.get(m.ev) ? `<a class="watch" href="#jumper-${m.ev}-${(D.byEvent.get(m.ev) || []).filter((x) => x.round !== 1 && (x.red.length || x.blue.length)).indexOf(m)}" aria-label="Watch ${esc(matchName(m))}">▶</a>` : '';
+    const watch = m.scored && (m.rs || m.bs) && m.round !== 1 && video.get(m.ev)?.(m) ? `<a class="watch" href="#jumper-${m.ev}-${(D.byEvent.get(m.ev) || []).filter((x) => x.round !== 1 && (x.red.length || x.blue.length)).indexOf(m)}" aria-label="Watch ${esc(matchName(m))}">▶</a>` : '';
     return `${head}<tr><td><b class="mn">${esc(matchName(m))}</b>${watch}${goodTime(m) ? `<span class="mtime">${esc(clock(m))}</span>` : ''}</td><td class="hide-s muted">${esc(clock(m))}</td><td class="al red" ${solo ? 'colspan="1"' : ''}>${side(m.red)}</td><td class="sc">${score}</td>${coop ? '' : `<td class="al blue">${side(m.blue)}</td><td class="n pick">${pick}</td>`}</tr>`;
   }).join('');
   return `<div class="scroll"><table class="mt"><thead><tr><th>Match</th><th class="hide-s">Time</th><th>${coop ? 'Partners' : 'Red'}</th><th class="sc">Score</th>${coop ? '' : '<th>Blue</th><th class="n">Pick</th>'}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // A play button only where there is a video to play.
-const streamTag = (e, link) => { if (!hasVideo(e.id)) return ''; const t = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1v8l7-4z"/></svg>Livestream'; return link ? `<a class="str" href="#jumper-${e.id}">${t}</a>` : `<span class="str">${t}</span>`; };
+const streamTag = (e, link) => { if (!hasVideo(e.id)) return ''; const clips = window.scoutMore.onlyClips(e.id, kit), t = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1v8l7-4z"/></svg>' + (clips ? 'Match videos' : 'Livestream'), cls = clips ? 'str clip' : 'str'; return link ? `<a class="${cls}" href="#jumper-${e.id}">${t}</a>` : `<span class="${cls}">${t}</span>`; };
 const hasVideo = (id) => window.scoutMore.hasVideo(id, kit);
 
 let matchQ = '';
