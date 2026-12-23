@@ -167,7 +167,7 @@ function queuePanel(ev) {
   if (w?.ev !== ev) {
     const mine = (D.regsE.get(ev) || []).map((t) => D.teams.get(t)).find((t) => t && starred(t));
     return `<h3>Queue alert</h3><p class="muted small">Get told to go queue when your match is ${QUEUE_AHEAD} quals away.</p>
-      <div class="qrow"><input type="text" id="qteam" placeholder="Team number" aria-label="Team number" autocapitalize="characters" value="${esc(mine?.number || '')}"><button type="button" class="btn" data-act="qon" data-ev="${ev}">Turn on</button></div>
+      <div class="qrow"><input type="text" id="qteam" placeholder="Team number" aria-label="Team number" autocapitalize="characters" value="${esc(mine?.number || ((D.regsE.get(ev) || []).includes(myTeam()?.id) ? myTeam().number : ''))}"><button type="button" class="btn" data-act="qon" data-ev="${ev}">Turn on</button></div>
       <p class="loss small" id="qerr"></p>`;
   }
   const t = D.teams.get(w.team), s = qStatus;
@@ -452,6 +452,7 @@ function table(cols, rows, sortKey, id) {
 const view = $('#view');
 const UI = store.get('ui', { evTab: 'upcoming', evRegion: '' });
 Object.assign(UI, { prog: 'ACH', skProg: 'ACH', evProg: '' }); // settings saved when the app had other programs
+if (!UI.calSeen) Object.assign(UI, { evTab: 'cal', calSeen: 1 }); // the calendar is where Events opens
 const saveUI = () => store.set('ui', UI);
 let charts = [];
 
@@ -466,6 +467,26 @@ function gradeSwitch(ids) {
   const html = grades.length ? `<select id="grade" aria-label="Grade level"><option value="">All grades</option>${grades.map((g) => `<option ${on === g ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>` : '';
   return { on, html };
 }
+
+// ---- Profile: a picture (or initials), a shown name and a team
+const avatar = (p, fallback, big) => `<span class="ava${big ? ' big' : ''}" aria-hidden="true">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc([...(p.name || fallback || '?').trim()].slice(0, 1).join('').toUpperCase())}</span>`;
+const myProfile = () => window.scoutAccount?.profile() || { name: '', photo: '', team: '' };
+const myTeam = () => D.teamKey.get(myProfile().team);
+const PERSON = $('#mebtn').innerHTML;
+function drawMe() { const user = window.scoutAccount?.user(); $('#mebtn').innerHTML = user ? avatar(myProfile(), user) : PERSON; }
+// Shrink a picked picture to a small square. Redrawing it also drops hidden details such as where it was taken.
+async function smallPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    const side = Math.min(img.naturalWidth, img.naturalHeight), c = document.createElement('canvas');
+    c.width = c.height = 192;
+    const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 192, 192);
+    x.drawImage(img, (img.naturalWidth - side) / 2, (img.naturalHeight - side) / 2, side, side, 0, 0, 192, 192);
+    return c.toDataURL('image/jpeg', 0.82);
+  } finally { URL.revokeObjectURL(url); }
+}
+let newPhoto; // picked but not saved yet; '' means remove it
 
 // ---- Events (home)
 // Event types come from the listing's qualification and format fields, with the name as a backstop.
@@ -494,7 +515,7 @@ function eventGrades(id) {
   if (!S.eg.has(id)) S.eg.set(id, new Set((D.regsE.get(id) || []).map((t) => D.teams.get(t)?.grade).filter(Boolean)));
   return S.eg.get(id);
 }
-let evShown = 40, evQ = '', evMonth = '';
+let evShown = 40, evQ = '', evMonth = '', evDay = '';
 const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function leaderboard(prog) {
   const coop = progCoop(prog);
@@ -534,18 +555,19 @@ function viewHome() {
     const e = [...D.events.values()].find((x) => x.sku === key);
     return e ? `<a class="pin" href="#event-${e.id}"><span>${esc(e.name)}</span>${tagP(e.prog)}</a>` : '';
   }).join('');
-  const user = window.scoutAccount?.user();
+  const user = window.scoutAccount?.user(), hello = myProfile().name || user, mine = myTeam();
   view.innerHTML = `
     <section class="welcome">
-      <a class="small muted" href="#account">${user ? `Signed in as ${esc(user)}` : 'Sign in to keep your pins'}</a>
-      <h1>${user ? `Ready to scout, ${esc(user)}` : 'Ready to scout'}</h1>
+      <a class="small muted" href="#account">${user ? (mine ? 'Edit profile' : 'Add your team') : 'Sign in to keep your pins'}</a>
+      <h1>${user ? `Ready to scout, ${esc(hello)}` : 'Ready to scout'}</h1>
       <div class="search"><input id="hsearch" type="search" placeholder="Search teams or events" autocomplete="off" aria-label="Search teams and events"><div class="sres" hidden></div></div>
       <div class="seg big-seg"><a href="#events">Events</a><a href="#teams">Teams</a></div>
     </section>
     ${D.events.has(watched()?.ev) ? queueBox(watched().ev) : ''}
     <div class="homecol">
       ${recent ? `<details class="panel" ${UI.recentOpen ? 'open' : ''} id="recent"><summary><b>Recent</b></summary>${recent}</details>` : ''}
-      <div class="panel"><h3>Favorites</h3>${teams.map(teamRow).join('')}${events.map(eventRow).join('') || (teams.length ? '' : '<p class="muted small">★ Star a team or event to pin it here.</p>')}</div>
+      ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}</div>` : ''}
+      <div class="panel"><h3>Favorites</h3>${teams.filter((t) => t !== mine).map(teamRow).join('')}${events.map(eventRow).join('') || (teams.length ? '' : '<p class="muted small">★ Star a team or event to pin it here.</p>')}</div>
       <div class="panel"><h3>World skills rankings</h3>${skillsBoard('ACH', '').slice(0, 3).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${r.tot}</b></div>`).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">View leaderboards</a></div>
       <div class="panel"><h3>Upcoming</h3><div class="chips">${Object.entries(sets).map(([k, [l]]) => `<button class="chip" data-act="hometab" data-v="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>
         ${sets[on][1].slice(0, 8).map(eventRow).join('') || '<p class="muted small">Nothing here right now.</p>'}<a class="btn ghost more" href="#events" style="text-decoration:none">All events</a></div>
@@ -557,9 +579,18 @@ const isHome = () => (location.hash.slice(1) || 'home') === 'home';
 function viewAccount() {
   setNav('account');
   const user = window.scoutAccount?.user();
-  const s = window.scoutAccount?.state(), team = window.scoutAccount?.space();
+  const s = window.scoutAccount?.state(), team = window.scoutAccount?.space(), p = myProfile();
+  newPhoto = undefined;
   view.innerHTML = user ? `
     <div class="head"><div><h1>Account</h1><div class="sub"><span>Signed in as <b>${esc(user)}</b>. Pins and notes follow this account.</span></div></div></div>
+    <form class="panel acctbox" id="pform"><h3>Profile</h3>
+      <div class="ppic"><span id="pava">${avatar(p, user, 1)}</span><div class="qrow"><label class="btn ghost">${p.photo ? 'Change picture' : 'Add picture'}<input type="file" id="pfile" accept="image/*" class="sr"></label><button type="button" class="btn ghost" id="pclear" ${p.photo ? '' : 'hidden'}>Remove</button></div></div>
+      <label>Name<input type="text" name="name" maxlength="40" autocomplete="nickname" value="${esc(p.name)}" placeholder="First name or nickname"></label>
+      <label>Team number<input type="text" name="team" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(p.team.split('|')[1] || '')}" placeholder="1898A"></label>
+      <p class="small muted" id="pteam"></p>
+      <button class="btn" type="submit">Save profile</button> <span class="saved" id="pmsg" role="status"></span>
+      <p class="muted small">Only you and people in your team space can see this. Team numbers aren't checked, so a number here doesn't prove someone is on that team.</p>
+    </form>
     <a class="panel spacelink" href="#space">${team ? `<span><b>${esc(team.name)}</b><span class="muted small">Team space, ${count(team.members.length, 'member')}</span></span>` : '<span><b>Team space</b><span class="muted small">Share notes, pins and pick lists with your team</span></span>'}<span aria-hidden="true">›</span></a>
     <div class="panel acctbox">
       <p class="muted small" id="amsg">${esc(s.error || (s.at ? `Saved ${fmtWhen(s.at)}.` : 'Not saved yet.'))}</p>
@@ -573,25 +604,51 @@ function viewAccount() {
       <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
       <div class="qrow"><button class="btn" type="submit" name="do" value="in">Sign in</button><button class="btn ghost" type="submit" name="do" value="new">Create account</button></div>
       <p class="loss small" id="amsg"></p>
-      <p class="muted small">New password: 8 or more characters. Don't use your real name. There is no password reset, so save your password. This stores your username, a scrambled copy of your password, your pins and your notes. Whoever runs this app can read stored notes.</p>
+      <p class="muted small">New password: 8 or more characters. Don't use your real name as your username. There is no password reset, so save your password. This stores your username, a scrambled copy of your password, your pins, your notes and your profile if you add one. Whoever runs this app can read stored notes.</p>
     </form>`;
+  const f = $('#pform'); if (!f) return;
+  const hint = () => { const n = f.team.value.trim().toUpperCase(), t = D.teamKey.get(`ACH|${n}`); $('#pteam').innerHTML = !n ? 'Your team gets its own spot on Home.' : t ? `<b class="tm">${esc(t.number)}</b> ${esc([t.name, t.org].filter(Boolean).join(', '))}` : `No Achieve team ${esc(n)} this season.`; };
+  const show = () => { $('#pava').innerHTML = avatar({ name: f.elements.name.value, photo: newPhoto ?? p.photo }, user, 1); $('#pclear').hidden = !(newPhoto ?? p.photo); };
+  hint();
+  f.addEventListener('input', (e) => { f.dataset.dirty = 1; $('#pmsg').textContent = ''; if (e.target.type !== 'file') { hint(); show(); } });
+  $('#pclear').addEventListener('click', () => { newPhoto = ''; f.dataset.dirty = 1; $('#pfile').value = ''; show(); });
+  $('#pfile').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try { newPhoto = await smallPhoto(file); show(); $('#pmsg').textContent = 'Save to keep it'; } catch { $('#pmsg').textContent = "That picture can't be opened. Try a JPG or PNG."; }
+  });
 }
-// The season as a calendar: one block per day, narrowed by month, kind, region, grade or a search.
+// Which grade an event is for: by who signed up, or by its name before anyone has.
+function forGrade(e, grade) {
+  const g = eventGrades(e.id);
+  if (g.size) return g.has(grade);
+  const hs = /high school|\bhs\b/i.test(e.name), ms = /middle school|\bms\b/i.test(e.name);
+  return hs === ms || (grade === 'High School' ? hs : ms);
+}
+// The season: a month calendar, or one block per day, narrowed by month, kind, region, grade or a search.
 function viewEvents() {
   setNav('events');
-  const up = UI.evTab === 'upcoming';
+  const cal = UI.evTab === 'cal', up = cal || UI.evTab === 'upcoming';
   const regions = [...new Set([...D.events.values()].map((e) => e.region).filter(Boolean))].sort();
   const grade = ['High School', 'Middle School'].includes(UI.grade) ? UI.grade : '';
   const base = [...D.events.values()].filter((e) =>
-    (!grade || eventGrades(e.id).has(grade)) && (!UI.evRegion || e.region === UI.evRegion) &&
-    (up ? !e.played && !cancelled(e) && (until(e) >= TODAY || e.ahead) : e.played))
+    (!grade || forGrade(e, grade)) && (!UI.evRegion || e.region === UI.evRegion) &&
+    (cal ? e.start && (e.played || !cancelled(e)) : up ? e.start && !e.played && !cancelled(e) && (until(e) >= TODAY || e.ahead) : e.played))
     .sort((a, b) => (a.start === b.start ? (D.regsE.get(b.id) || []).length - (D.regsE.get(a.id) || []).length : (a.start < b.start) === up ? -1 : 1));
   // An event already under way is listed under today.
-  const dayOn = (e) => (up && e.start < TODAY ? TODAY : e.start);
+  const dayOn = (e) => (up && !cal && e.start < TODAY ? TODAY : e.start);
+  const undated = up ? [...D.events.values()].filter((e) => !e.start && !cancelled(e) && (!grade || forGrade(e, grade)) && (!UI.evRegion || e.region === UI.evRegion)) : [];
   const month = (e) => dayOn(e).slice(0, 7);
   const months = [...new Set(base.map(month))];
-  if (evMonth && !months.includes(evMonth)) evMonth = '';
-  const inMonth = base.filter((e) => !evMonth || month(e) === evMonth);
+  if (cal) { // every month from the first event to the last, so the arrows never skip one
+    const [a, z] = [months[0] || TODAY.slice(0, 7), months.at(-1) || TODAY.slice(0, 7)].map((m) => +m.slice(0, 4) * 12 + +m.slice(5) - 1);
+    const now = +TODAY.slice(0, 4) * 12 + +TODAY.slice(5, 7) - 1;
+    months.length = 0;
+    for (let i = Math.min(a, now); i <= Math.max(z, now); i++) months.push(`${Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`);
+    if (!months.includes(evMonth)) { evMonth = TODAY.slice(0, 7); evDay = ''; }
+  } else if (evMonth && !months.includes(evMonth)) evMonth = '';
+  // The days an event is on. A league runs for months, so it shows on its first day.
+  const daysOf = (e) => { const out = [], end = until(e); for (let d = parseDay(e.start); out.length < 9; d.setDate(d.getDate() + 1)) { const s = d.toLocaleDateString('en-CA'); if (s > end) break; out.push(s); } return out; };
+  const inMonth = base.filter((e) => !evMonth || (cal ? daysOf(e).some((d) => d.startsWith(evMonth)) : month(e) === evMonth));
   const types = TYPES.map(([k, label, test]) => ({ k, label, n: inMonth.filter(test).length })).filter((t) => t.n || t.k === UI.evType);
   const test = typeTest(UI.evType);
   const row = (e) => {
@@ -601,13 +658,45 @@ function viewEvents() {
   };
   const part = (d, o) => parseDay(d).toLocaleDateString(undefined, o);
   const near = (d) => (d === TODAY ? 'Today' : d === dayFrom(1) ? 'Tomorrow' : part(d, { weekday: 'short' }));
+  const block = (d, l) => `<section class="day ${d === TODAY ? 'now' : ''}"><h2 class="cal" aria-label="${esc(part(d, { weekday: 'long', month: 'long', day: 'numeric' }))}"><span>${esc(near(d))}</span><b>${esc(part(d, { day: 'numeric' }))}</b><i>${esc(part(d, { month: 'short' }))}</i></h2><div class="evts">${l.map(row).join('')}</div></section>`;
+  const drawMonth = (list, tba) => {
+    const on = new Map();
+    for (const e of list) for (const d of daysOf(e)) if (d.startsWith(evMonth)) on.set(d, [...(on.get(d) || []), e]);
+    const days = [...on.keys()].sort();
+    if (!on.has(evDay)) evDay = days.find((d) => d >= TODAY) || days[0] || '';
+    const first = parseDay(`${evMonth}-01`), len = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate(), at = months.indexOf(evMonth);
+    const arrow = (m, label, path) => `<button type="button" class="ibtn" data-act="evmonth" data-v="${m || ''}" aria-label="${label}" ${m ? '' : 'disabled'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg></button>`;
+    const cell = (n) => {
+      const d = `${evMonth}-${String(n).padStart(2, '0')}`, l = on.get(d) || [], cls = `${d === TODAY ? ' today' : ''}${d < TODAY ? ' past' : ''}`;
+      const label = esc(part(d, { weekday: 'long', month: 'long', day: 'numeric' }));
+      if (!l.length) return `<div class="mday${cls}"><b>${n}</b></div>`;
+      return `<button type="button" class="mday has${cls}" data-day="${d}" aria-pressed="${d === evDay}" aria-label="${label}, ${count(l.length, 'event')}"><b>${n}</b><span class="mevs">${l.slice(0, 3).map((e) => `<i class="${TYPE_KIND[eventType(e)] || ''}">${esc(e.name)}</i>`).join('')}</span><small>${l.length > 3 ? `<span>+${l.length - 3} more</span>` : ''}<em>${l.length}</em></small></button>`;
+    };
+    const week = [...Array(7)].map((_, i) => `<span>${esc(new Date(2026, 1, 1 + i, 12).toLocaleDateString(undefined, { weekday: 'short' }))}</span>`).join(''); // Feb 1, 2026 was a Sunday
+    const monthLong = part(`${evMonth}-01`, { month: 'long', year: 'numeric' }), later = base.find((e) => e.start.slice(0, 7) > evMonth);
+    $('#evcount').textContent = `${count(list.length, 'event')} in ${monthLong}`;
+    $('#evlist').innerHTML = `<div class="panel month"><div class="mhead"><h2>${esc(monthLong)}</h2>${evMonth === TODAY.slice(0, 7) ? '' : `<button type="button" class="btn ghost" data-act="evmonth" data-v="${TODAY.slice(0, 7)}">Today</button>`}${arrow(months[at - 1], 'Previous month', 'm15 5-7 7 7 7')}${arrow(months[at + 1], 'Next month', 'm9 5 7 7-7 7')}</div>
+      <div class="mgrid mweek" aria-hidden="true">${week}</div><div class="mgrid">${'<div class="mday out"></div>'.repeat(first.getDay())}${[...Array(len)].map((_, i) => cell(i + 1)).join('')}</div></div>
+      <div id="evday">${evDay ? block(evDay, on.get(evDay)) : `<div class="empty">Nothing here in ${esc(monthLong)}.${later ? ` <button type="button" class="btn ghost" data-act="evmonth" data-v="${later.start.slice(0, 7)}">Next events</button>` : ''}</div>`}</div>${tba}`;
+    $('#evmore').hidden = true;
+    $('#evlist').onclick = (x) => {
+      const b = x.target.closest('[data-day]'); if (!b) return;
+      evDay = b.dataset.day;
+      document.querySelectorAll('[data-day]').forEach((y) => y.setAttribute('aria-pressed', y === b));
+      $('#evday').innerHTML = block(evDay, on.get(evDay));
+      if ($('#evday').getBoundingClientRect().top > innerHeight - 160) $('#evday').scrollIntoView({ block: 'start' });
+    };
+  };
   const drawList = () => {
     const q = plain(evQ.trim()).split(/\s+/).filter(Boolean);
-    const list = inMonth.filter((e) => (!test || test(e)) && q.every((w) => plain(`${e.name} ${e.city || ''} ${e.region || ''} ${e.sku}`).includes(w)));
+    const fits = (e) => (!test || test(e)) && q.every((w) => plain(`${e.name} ${e.city || ''} ${e.region || ''} ${e.sku}`).includes(w));
+    const list = inMonth.filter(fits), waiting = undated.filter(fits);
+    const tba = waiting.length && (cal || !evMonth) ? `<section class="tba"><h3>Date not announced</h3><div class="evts">${waiting.map(row).join('')}</div></section>` : '';
+    if (cal) return drawMonth(list, tba);
     const days = new Map();
     for (const e of list.slice(0, evShown)) { const d = dayOn(e); if (!days.has(d)) days.set(d, []); days.get(d).push(e); }
     $('#evcount').textContent = `${count(list.length, 'event')}${up ? ' coming up' : ' with results'}`;
-    $('#evlist').innerHTML = [...days].map(([d, l]) => `<section class="day ${d === TODAY ? 'now' : ''}"><h2 class="cal" aria-label="${esc(part(d, { weekday: 'long', month: 'long', day: 'numeric' }))}"><span>${esc(near(d))}</span><b>${esc(part(d, { day: 'numeric' }))}</b><i>${esc(part(d, { month: 'short' }))}</i></h2><div class="evts">${l.map(row).join('')}</div></section>`).join('')
+    $('#evlist').innerHTML = ([...days].map(([d, l]) => block(d, l)).join('') + (list.length <= evShown ? tba : ''))
       || `<div class="empty">No events match.${evQ || UI.evType || UI.evRegion || evMonth || grade ? ' <button type="button" class="btn ghost" data-act="evclear">Clear filters</button>' : ''}</div>`;
     $('#evmore').hidden = list.length <= evShown;
   };
@@ -615,11 +704,11 @@ function viewEvents() {
   const monthName = (m) => part(`${m}-01`, { month: 'short', ...(m.slice(0, 4) !== TODAY.slice(0, 4) && !up ? { year: '2-digit' } : {}) });
   view.innerHTML = `
     <div class="head"><div><h1>Events</h1><div class="sub" id="evcount" role="status"></div></div>
-      <div class="seg"><button data-act="evtab" data-v="upcoming" aria-pressed="${up}">Upcoming</button><button data-act="evtab" data-v="done" aria-pressed="${!up}">Results</button></div></div>
+      <div class="seg"><button data-act="evtab" data-v="cal" aria-pressed="${cal}">Calendar</button><button data-act="evtab" data-v="upcoming" aria-pressed="${up && !cal}">Upcoming</button><button data-act="evtab" data-v="done" aria-pressed="${!up}">Results</button></div></div>
     <div class="evfind"><input id="evq" type="search" placeholder="Find an event, city or state" autocomplete="off" aria-label="Find an event, city or state" value="${esc(evQ)}">
       ${pick('evRegion', 'Region', 'All regions', regions.map((r) => [r, r]), UI.evRegion)}
       ${pick('grade', 'Grade level', 'All grades', [['High School', 'High School'], ['Middle School', 'Middle School']], grade)}</div>
-    <div class="chips roll" aria-label="Month"><button class="chip" data-act="evmonth" data-v="" aria-pressed="${!evMonth}">All months</button>${months.map((m) => `<button class="chip" data-act="evmonth" data-v="${m}" aria-pressed="${m === evMonth}">${esc(monthName(m))} <small>${base.filter((e) => month(e) === m).length}</small></button>`).join('')}</div>
+    ${cal ? '' : `<div class="chips roll" aria-label="Month"><button class="chip" data-act="evmonth" data-v="" aria-pressed="${!evMonth}">All months</button>${months.map((m) => `<button class="chip" data-act="evmonth" data-v="${m}" aria-pressed="${m === evMonth}">${esc(monthName(m))} <small>${base.filter((e) => month(e) === m).length}</small></button>`).join('')}</div>`}
     <div class="chips roll" aria-label="Event type"><button class="chip" data-act="evtype" data-v="" aria-pressed="${!UI.evType}">All types</button>${types.map((t) => `<button class="chip dot ${TYPE_KIND[t.k]}" data-act="evtype" data-v="${t.k}" aria-pressed="${t.k === UI.evType}">${esc(t.label)} <small>${t.n}</small></button>`).join('')}</div>
     <div id="evlist"></div>
     <button class="btn ghost more" id="evmore">Show more</button>`;
@@ -1182,6 +1271,7 @@ function route() {
   const h = location.hash.slice(1) || 'home';
   const [name, a, b] = h.split('-');
   window.scrollTo(0, 0);
+  drawMe();
   matchQ = '';
   document.body.classList.remove('home');
   const seen = name === 'team' ? D.teams.get(+a)?.key : name === 'event' ? D.events.get(+a)?.sku : null;
@@ -1200,7 +1290,7 @@ function route() {
   return viewHome();
 }
 // What the pages in more.js may use.
-const kit = { $, esc, typeTag, view, store, setNav, stat, seasonStats, skillsBoard, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, count, fmtWhen, copyText, rerender: () => rerender(), get D() { return D; } };
+const kit = { $, esc, avatar, typeTag, view, store, setNav, stat, seasonStats, skillsBoard, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, count, fmtWhen, copyText, rerender: () => rerender(), get D() { return D; } };
 
 const rerender = () => { const y = window.scrollY, q = matchQ; route(); matchQ = q; window.scrollTo(0, y); };
 
@@ -1215,10 +1305,10 @@ document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, team = b.dataset.team ? D.teams.get(+b.dataset.team) : null;
   if (act === 'hometab') { UI.homeTab = b.dataset.v; saveUI(); return rerender(); }
-  if (act === 'evmonth') { evShown = 40; evMonth = b.dataset.v; return rerender(); }
+  if (act === 'evmonth') { evShown = 40; evMonth = b.dataset.v; evDay = ''; return rerender(); }
   if (act === 'evtype') { evShown = 40; UI.evType = b.dataset.v; saveUI(); return rerender(); }
-  if (act === 'evclear') { evShown = 40; evQ = evMonth = ''; UI.evType = UI.evRegion = UI.grade = ''; saveUI(); return rerender(); }
-  if (act === 'evtab') { evShown = 40; evMonth = ''; UI.evTab = b.dataset.v; saveUI(); return rerender(); }
+  if (act === 'evclear') { evShown = 40; evQ = evMonth = evDay = ''; UI.evType = UI.evRegion = UI.grade = ''; saveUI(); return rerender(); }
+  if (act === 'evtab') { evShown = 40; evMonth = evDay = ''; UI.evTab = b.dataset.v; saveUI(); return rerender(); }
   if (act === 'evt') { location.hash = `event-${b.dataset.ev}-${b.dataset.v}`; return; }
   if (act === 'region') { UI.rkRegion = b.dataset.v; UI.rkPage = 0; UI.rkQ = ''; UI.rkSort = 'rating'; return saveUI(); } // the link then opens Ratings
   if (act === 'sksort') { UI.skSort = b.dataset.v; UI.skPage = 0; saveUI(); rerender(); document.querySelector(`.sksort.${UI.skSort}`)?.focus({ preventScroll: true }); return; }
@@ -1333,6 +1423,17 @@ window.addEventListener('hashchange', (e) => {
   else history.replaceState({ seen: true }, '');
 });
 document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'pform') return;
+  e.preventDefault();
+  const f = e.target, n = f.team.value.trim().toUpperCase(), msg = $('#pmsg'), btn = f.querySelector('[type=submit]');
+  const t = D.teamKey.get(`ACH|${n}`), was = myProfile();
+  if (n && !t && was.team !== `ACH|${n}`) { msg.textContent = `No Achieve team ${n} this season.`; return; }
+  btn.disabled = true; msg.textContent = 'Saving…';
+  window.scoutAccount.saveProfile({ name: f.elements.name.value.trim(), photo: newPhoto ?? was.photo, team: n ? `ACH|${n}` : '' }).then(
+    () => { delete f.dataset.dirty; drawMe(); if (location.hash === '#account') { rerender(); $('#pmsg').textContent = 'Saved'; } },
+    (err) => { btn.disabled = false; msg.textContent = err.message; });
+});
+document.addEventListener('submit', (e) => {
   if (e.target.id !== 'aform') return;
   e.preventDefault();
   const f = e.target, make = e.submitter?.value === 'new';
@@ -1344,7 +1445,7 @@ document.addEventListener('submit', (e) => {
     (err) => { buttons.forEach((x) => (x.disabled = false)); $('#amsg').textContent = err.message; },
   );
 });
-const unsaved = () => [...view.querySelectorAll('textarea')].some((x) => x.value !== x.defaultValue);
+const unsaved = () => $('#pform')?.dataset.dirty || [...view.querySelectorAll('textarea')].some((x) => x.value !== x.defaultValue);
 // Redraw when another device's changes arrive, unless someone is typing.
 window.scoutAccount?.onChange(() => { if (D && !/^#(jumper|tools)/.test(location.hash) && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) && !unsaved()) rerender(); });
 

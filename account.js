@@ -135,7 +135,7 @@ function apply(sp) {
   write('notes', notes); write('pinlog', pinlog); write('streams', streams);
   write('pins', Object.keys(pinlog).filter((sku) => pinlog[sku].on));
 }
-const snapshot = () => canon([...shared().values()].map((x) => [x.kind, x.key, x.data])) + canon(read('space', null)?.theirs || {}) + canon(read('space', null)?.members || []);
+const snapshot = () => canon([...shared().values()].map((x) => [x.kind, x.key, x.data])) + canon(read('space', null)?.theirs || {}) + canon(read('space', null)?.members || []) + canon(Object.entries(read('people', {})).map(([id, p]) => [id, p.at]));
 
 async function syncSpace(t) {
   const { uid } = session();
@@ -179,6 +179,33 @@ async function spaceLeave() {
   await spaceDo('space_leave');
 }
 
+// ------------------------------------------------------------------- profiles
+// 'people' holds this person's profile and their teammates', by user id: { name, photo, team, at }.
+const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
+const person = (id) => {
+  const p = session() && read('people', {})[id];
+  return p ? { name: String(p.name || ''), photo: PHOTO.test(p.photo) ? p.photo : '', team: TEAM.test(p.team) ? p.team : '' } : { name: '', photo: '', team: '' };
+};
+async function syncPeople(t) {
+  const { uid } = session(), had = read('people', {});
+  const got = await call('/rest/v1/rpc/profiles_get', { method: 'POST', token: t, body: { p_have: Object.fromEntries(Object.entries(had).map(([id, p]) => [id, p.at])) } });
+  if (session()?.uid !== uid || !Array.isArray(got)) return;
+  const near = new Set([uid, ...(read('space', null)?.members || []).map((m) => m.id)]);
+  const all = Object.fromEntries(Object.entries(had).filter(([id]) => near.has(id)));
+  for (const { id, ...p } of got) all[id] = p;
+  write('people', all);
+}
+async function saveProfile({ name, photo, team }) {
+  let r;
+  const t = await token();
+  try { r = await call('/rest/v1/rpc/profile_save', { method: 'POST', token: t, body: { p_name: name, p_photo: photo || null, p_team: team || null } }); }
+  catch (err) { throw new Error(err.status ? err.message : 'No connection. Try again when you are online.'); }
+  if (r?.error) throw new Error(r.error);
+  const { uid } = session();
+  write('people', { ...read('people', {}), [uid]: { name: name.trim(), photo, team, at: '' } });
+  await syncPeople(t).catch(() => {}); // saved either way
+}
+
 // quick = only the team space, for the regular check while the app is open.
 async function sync(quick) {
   clearTimeout(timer);
@@ -205,6 +232,7 @@ async function sync(quick) {
       await call('/rest/v1/scout_data?on_conflict=user_id', { method: 'POST', token: t, headers: { Prefer: 'resolution=merge-duplicates,return=minimal' }, body: { user_id: uid, data: merged, updated_at: new Date().toISOString() } });
     }
     await syncSpace(t);
+    await syncPeople(t);
     state = { at: new Date(), error: '' };
     ok = true;
     if (seen !== snapshot()) changed();
@@ -218,7 +246,7 @@ async function sync(quick) {
 // Forget this account's data on the device. Pick lists and stream times go only if a team space holds them.
 function clearDevice() {
   if (read('space', null)) drop('streams', ...picks().map((ev) => 'pl.' + ev));
-  drop('notes', 'pins', 'pinlog', 'space', 'outbox');
+  drop('notes', 'pins', 'pinlog', 'space', 'outbox', 'people');
 }
 function queue() { if (!session()) return; touch(); clearTimeout(timer); timer = setTimeout(sync, 1500); }
 
@@ -260,7 +288,7 @@ async function signOut() {
 }
 async function remove() {
   await call('/rest/v1/rpc/delete_my_account', { method: 'POST', token: await token(), body: {} });
-  drop('session', 'owner', 'space', 'outbox');
+  drop('session', 'owner', 'space', 'outbox', 'people');
   state = { at: null, error: '' };
 }
 
@@ -271,12 +299,15 @@ setInterval(() => { if (read('space', null) && !running && navigator.onLine && d
 
 window.scoutAccount = {
   user: () => session()?.username || null,
+  profile: () => person(session()?.uid),
+  person,
+  saveProfile,
   state: () => state,
   onChange: (fn) => { changed = fn; },
   // null when not in one. notes(teamKey) is what teammates wrote about that team, newest first.
   space: () => { const s = session() && read('space', null); return s && { name: s.name, code: s.code, owner: s.owner, me: s.uid, members: s.members, waiting: Object.keys(read('outbox', {})).length }; },
   spaceKnown: () => spaceKnown,
-  teamNotes: (key) => Object.values((session() && read('space', null)?.theirs[key]) || {}).filter((n) => n.data && !empty('note', { r: {}, tags: [], ...n.data })).sort((a, b) => time(b.at) - time(a.at)),
+  teamNotes: (key) => Object.entries((session() && read('space', null)?.theirs[key]) || {}).map(([id, n]) => ({ ...n, id, by: person(id).name || n.by })).filter((n) => n.data && !empty('note', { r: {}, tags: [], ...n.data })).sort((a, b) => time(b.at) - time(a.at)),
   allTeamNotes: () => Object.keys((session() && read('space', null)?.theirs) || {}),
   spaceCreate: (name) => spaceDo('space_create', { p_name: name }),
   spaceJoin: (code) => spaceDo('space_join', { p_code: code }),

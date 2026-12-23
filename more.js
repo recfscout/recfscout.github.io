@@ -6,7 +6,7 @@
 // ------------------------------------------------------------------ livestream jumper
 // sync.js works out where each match is; this page plays it and lets the viewer correct it.
 const videoId = (url) => /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|embed\/|shorts\/))([\w-]{11})/.exec(url)?.[1] || null;
-const { LEAD, key, ms, elim, played, layout, fromResults, place: placeAll } = window.scoutSync;
+const { key, ms, elim, played, layout, fromResults, place: placeAll } = window.scoutSync;
 const saved = (k, sku) => k.store.get('streams', {})[sku] || { added: [], marks: [] };
 const keep = (k, sku, v) => { const all = k.store.get('streams', {}); all[sku] = v; k.store.set('streams', all); };
 const linksOf = (k, e) => [...new Set([...(k.D.info[e.id]?.s || []), ...saved(k, e.sku).added])];
@@ -193,7 +193,14 @@ function jumper(evArg, matchArg, k) {
   else if (first) load(k, first, null, broken);
   else { current = null; k.$('#player').innerHTML = '<div class="empty">No video yet.</div>'; }
   sources(); offer();
-  if (last != null) setTimeout(() => k.$('#j' + last)?.scrollIntoView({ block: 'center' }), 0);
+  // On a wide screen the match list scrolls by itself: move only the list, so the video stays in view.
+  if (last != null) setTimeout(() => {
+    const row = k.$('#j' + last), box = k.$('#jpanel');
+    if (!row) return;
+    if (box && box.scrollHeight > box.clientHeight + 4 && getComputedStyle(box).overflowY !== 'visible')
+      box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
+    else row.scrollIntoView({ block: 'center' });
+  }, 0);
 
   // Results and match times from the server, refreshed while the event is on.
   const here = () => k.$('#jmatches') && location.hash.split('-')[1] === String(e.id);
@@ -261,7 +268,7 @@ function jumper(evArg, matchArg, k) {
     const t = player.getCurrentTime();
     let now = -1;
     const on = player.getPlayerState?.();
-    spots.forEach((s, i) => { if (s && s.v === current && s.t + LEAD <= t + 1 && (now < 0 || s.t >= spots[now].t)) now = i; });
+    spots.forEach((s, i) => { if (s && s.v === current && s.t <= t + 1 && (now < 0 || s.t >= spots[now].t)) now = i; });
     k.$('#jmatches').querySelectorAll('.jrow.live').forEach((r) => r.classList.remove('live'));
     if (on === 1 || on === 2) showNow(now, t);
     if (now >= 0 && on === 1) {
@@ -515,7 +522,7 @@ function space(code, _, k) {
       <div class="grid2"><form class="panel acctbox" id="sjoin"><h3>Join your team</h3><label>Invite code<input type="text" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(invite)}"></label><button class="btn" type="submit">Join</button></form>
       <form class="panel acctbox" id="snew"><h3>Start a space</h3><label>Team or club name<input type="text" name="name" required maxlength="80" autocomplete="off"></label><button class="btn" type="submit">Create</button></form></div>
       <p class="loss" id="smsg" role="alert"></p>
-      <div class="panel" style="max-width:640px"><h3>What gets shared</h3>${shares}<p class="muted small">This includes what you have already saved. Members see your username. You can leave at any time; notes you wrote stay with the team.</p></div>`;
+      <div class="panel" style="max-width:640px"><h3>What gets shared</h3>${shares}<p class="muted small">This includes what you have already saved. Members see your username, and your profile if you make one. You can leave at any time; notes you wrote stay with the team.</p></div>`;
     k.$('#sjoin').addEventListener('submit', (e) => { e.preventDefault(); run(e.submitter || e.target.querySelector('button'), () => A.spaceJoin(e.target.code.value)); });
     k.$('#snew').addEventListener('submit', (e) => { e.preventDefault(); run(e.submitter || e.target.querySelector('button'), () => A.spaceCreate(e.target.name.value)); });
     return;
@@ -524,7 +531,7 @@ function space(code, _, k) {
   view.innerHTML = `<div class="head"><div><h1>${esc(s.name)}</h1><div class="sub">${st.error ? esc(st.error) : s.waiting ? `${count(s.waiting, 'change')} waiting to send` : st.at ? 'Everything is shared and up to date.' : 'Checking for changes…'}</div></div></div>
     <div class="grid2"><div class="panel"><h3>Invite teammates</h3><p class="muted small">They sign in, open Team space and type this code, or open the link. Anyone with it can join and see your scouting, so only send it to your team.</p>
       <div class="scode">${esc(nice)}</div><div class="qrow"><button class="btn" type="button" id="scopy">Copy invite link</button>${s.owner ? '<button class="btn ghost" type="button" id="scode">Make a new code</button>' : ''}</div><p class="saved small" id="scmsg"></p></div>
-    <div class="panel"><h3>${count(s.members.length, 'member')}</h3>${s.members.map((m) => `<div class="pin"><span><b>${esc(m.name)}</b>${m.id === s.me ? ' <span class="muted small">you</span>' : ''}${m.owner ? ' <span class="pill">Owner</span>' : ''}</span>${s.owner && m.id !== s.me ? `<button class="btn ghost" type="button" data-kick="${esc(m.id)}" data-name="${esc(m.name)}">Remove</button>` : ''}</div>`).join('')}</div></div>
+    <div class="panel"><h3>${count(s.members.length, 'member')}</h3>${s.members.map((m) => { const p = A.person(m.id), t = k.D.teamKey.get(p.team); return `<div class="pin mate">${k.avatar(p, m.name)}<span><b>${esc(p.name || m.name)}</b>${m.id === s.me ? ' <span class="muted small">you</span>' : ''}${m.owner ? ' <span class="pill">Owner</span>' : ''}${t ? `<span class="nm">${k.teamLink(t.id, { name: false })} ${esc(t.name || '')}</span>` : ''}</span>${s.owner && m.id !== s.me ? `<button class="btn ghost" type="button" data-kick="${esc(m.id)}" data-name="${esc(p.name || m.name)}">Remove</button>` : ''}</div>`; }).join('')}</div></div>
     <p class="loss" id="smsg" role="alert"></p>
     <div class="panel" style="max-width:640px"><h3>What this space shares</h3>${shares}<p class="muted small">Teammates' changes appear within about 20 seconds while you're online. Without a connection, yours are kept and sent later. If two people change the same pin or pick list, the later change wins. <a href="#notes">See all notes</a></p>
       <button class="btn ghost loss" type="button" id="sleave">Leave this space</button></div>`;
