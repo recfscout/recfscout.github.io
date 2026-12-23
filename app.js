@@ -10,8 +10,23 @@ const fmt0 = (x) => (x == null || !isFinite(x) ? '–' : String(Math.round(x)));
 const pct = (x) => (x == null || !isFinite(x) ? '–' : Math.round(x * 100) + '%');
 const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const TODAY = localToday();
+// Left open overnight, "today" would be wrong: start again on the new day.
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && localToday() !== TODAY && !/^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName)) location.reload(); });
 const parseDay = (s) => new Date(s + 'T12:00:00');
 const fmtDate = (s, o = { month: 'short', day: 'numeric' }) => (s ? parseDay(s).toLocaleDateString(undefined, o) : 'Date TBA');
+// One way to write a time of day and a moment, everywhere.
+const fmtTime = (d) => new Date(d).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const fmtWhen = (d) => { const x = new Date(d), day = x.toLocaleDateString('en-CA'); return `${day === localToday() ? 'today' : fmtDate(day)} at ${fmtTime(x)}`; };
+const ZONE = (() => { try { return new Intl.DateTimeFormat(undefined, { timeZoneName: 'short' }).formatToParts(new Date()).find((p) => p.type === 'timeZoneName').value; } catch { return ''; } })();
+// "Dec 3 – 5" for events of a few days. Leagues run for months, so they keep their first day.
+const lastDay = (e) => { const x = (D.info[e.id]?.e || '').slice(0, 10); return x > e.start ? x : e.start; };
+function fmtRange(e, o = { month: 'short', day: 'numeric' }) {
+  const end = lastDay(e);
+  if (!e.start || end === e.start || parseDay(end) - parseDay(e.start) > 7 * 86400000) return fmtDate(e.start, o);
+  try { return new Intl.DateTimeFormat(undefined, o).formatRange(parseDay(e.start), parseDay(end)); } catch { return `${fmtDate(e.start, o)} to ${fmtDate(end, o)}`; }
+}
+// The last day for listing purposes: a weekend event is still on during its second day.
+const until = (e) => (parseDay(lastDay(e)) - parseDay(e.start) > 7 * 86400000 ? e.start : lastDay(e));
 const PROG = { ACH: 'Achieve', ENG: 'Engage', ADC: 'Aerial Drone', PRO: 'ADC Pro', INS: 'Inspire' };
 const ROUND = { 1: 'P', 2: 'Q', 3: 'QF', 4: 'SF', 5: 'F', 6: 'R16', 15: 'Top', 16: 'RR' };
 const store = {
@@ -43,6 +58,12 @@ async function divisionMatches(ev, div) {
 }
 const onTeam = (m, team) => m.alliances.find((a) => a.teams.some((x) => x.team.id === team));
 
+// How far behind plan an event is running: the next match should have started by now.
+function minutesLate(m) {
+  const by = m?.scheduled ? (Date.now() - Date.parse(m.scheduled + 'Z')) / 60000 : 0;
+  return by > 5 && by < 240 ? Math.round(by / 5) * 5 : 0;
+}
+
 // Where the team stands in one division's qualification schedule.
 function queuePlace(matches, team) {
   const quals = matches.filter((m) => m.round === 2).sort((a, b) => a.instance - b.instance || a.matchnum - b.matchnum);
@@ -52,7 +73,7 @@ function queuePlace(matches, team) {
   return {
     posted: quals.some((m) => m.alliances.some((a) => a.teams.length)),
     mine: quals.some((m) => onTeam(m, team)),
-    next: next < 0 ? null : { m: quals[next], ahead: next - last - 1, started: last >= 0 },
+    next: next < 0 ? null : { m: quals[next], ahead: next - last - 1, started: last >= 0, late: last < 0 ? 0 : minutesLate(quals[last + 1]) },
   };
 }
 
@@ -89,7 +110,9 @@ function queueDetail(n, team) {
   const side = onTeam(n.m, team);
   const partners = side.teams.filter((x) => x.team.id !== team).map((x) => x.team.name).join(', ');
   const wait = n.ahead === 0 ? 'You are up next' : `${count(n.ahead, 'match', 'matches')} before yours`;
-  return [wait, side.color === 'red' ? 'Red' : 'Blue', partners && `with ${partners}`, n.m.field].filter(Boolean).join(' · ');
+  const planned = n.m.scheduled && Date.parse(n.m.scheduled + 'Z');
+  const around = planned && Math.abs(planned - Date.now()) < 14 * 3600000 ? (n.late ? `around ${fmtTime(planned + n.late * 60000)} (running ${n.late} min late)` : `planned for ${fmtTime(planned)}`) : '';
+  return [wait, around, side.color === 'red' ? 'Red' : 'Blue', partners && `with ${partners}`, n.m.field].filter(Boolean).join(' · ');
 }
 
 function beep() {
@@ -155,7 +178,7 @@ function queuePanel(ev) {
   const push = !window.Notification ? 'On iPhone, add the app to your Home Screen for pop-up notifications.'
     : Notification.permission === 'denied' ? 'Pop-ups are blocked in your settings, so you get sound and a banner only.' : '';
   return `<h3>Queue alert on for ${esc(t?.number || '')}</h3><p><b>${esc(line)}</b></p>
-    <p class="muted small">${s?.at ? `Checked ${esc(s.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}.` : ''} ${s?.failed ? 'No connection just now, trying again.' : ''}
+    <p class="muted small">${s?.at ? `Checked at ${esc(fmtTime(s.at))}.` : ''} ${s?.failed ? 'No connection just now, trying again.' : ''}
       Keep the app open with the screen on. A locked phone will not alert you. ${push}</p>
     <div class="qrow"><button type="button" class="btn ghost" data-act="qtest">Test alert</button><button type="button" class="btn ghost" data-act="qoff">Turn off</button></div>`;
 }
@@ -220,10 +243,12 @@ async function load() {
   const awards = new Map();
   for (const [ev, title, ids] of raw.awards || []) push(awards, ev, { title, teams: ids });
   D = { raw, events, teams, teamKey, matches, byEvent, byTeam, regsE, regsT, rankE, skillE, skillT, cmp, awards, info: raw.info || {}, generated: raw.generated_at };
-  $('.site-note').textContent = `Unofficial scouting app. Not affiliated with RECF. Results updated ${fmtDate(raw.generated_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}.`;
+  $('.site-note').textContent = `Unofficial scouting app. Not affiliated with RECF. Results updated ${fmtWhen(raw.generated_at)}.`;
 }
 
 const isCoop = (m) => m.blue.length === 0 && m.bs == null;
+// Entered as 0-0: the match was never played. RECF counts these quals as ties, so records do too, but they say nothing about skill.
+const unplayed = (m) => m.scored && !isCoop(m) && !m.rs && !m.bs;
 const eventCoop = (evId) => { const ms = (D.byEvent.get(evId) || []).filter((m) => m.scored); return ms.length > 0 && ms.filter(isCoop).length >= ms.length * 0.8; };
 const progCoop = (p) => p === 'ENG' || p === 'ADC' || p === 'PRO';
 
@@ -231,7 +256,7 @@ const progCoop = (p) => p === 'ENG' || p === 'ADC' || p === 'PRO';
 function eventOPR(evId) {
   S.opr ??= new Map();
   if (S.opr.has(evId)) return S.opr.get(evId);
-  const ms = (D.byEvent.get(evId) || []).filter((m) => m.scored && m.round === 2);
+  const ms = (D.byEvent.get(evId) || []).filter((m) => m.scored && m.round === 2 && !unplayed(m));
   const idx = new Map(); const rows = [];
   const add = (teams, score, opp) => { if (!teams.length || score == null) return; for (const t of teams) if (!idx.has(t)) idx.set(t, idx.size); rows.push({ t: teams.map((x) => idx.get(x)), score, opp }); };
   for (const m of ms) { if (isCoop(m)) add(m.red, m.rs, null); else { add(m.red, m.rs, m.bs); add(m.blue, m.bs, m.rs); } }
@@ -342,6 +367,7 @@ function seasonStats() {
     const ts = m.red.concat(m.blue);
     for (const t of ts) { const s = get(t); s.events.add(m.ev); }
     if (isCoop(m)) { for (const t of m.red) get(t).scores.push(m.rs); continue; }
+    if (unplayed(m)) { if (m.round === 2) for (const t of ts) get(t).t++; continue; }
     for (const t of m.red) get(t).scores.push(m.rs);
     for (const t of m.blue) get(t).scores.push(m.bs);
     const res = m.rs > m.bs ? 1 : m.rs < m.bs ? 0 : 0.5;
@@ -399,7 +425,7 @@ const eventLink = (id) => { const e = D.events.get(id); return e ? `<a class="tm
 const count = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const dayFrom = (n) => { const d = new Date(Date.now() + n * 86400000); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const cancelled = (e) => /cancel/i.test(`${e.name} ${e.status || ''}`);
-const dayLabel = (s) => (s === TODAY ? 'Today' : fmtDate(s));
+const dayLabel = (e) => (e.start === TODAY ? 'Today' : fmtRange(e));
 // Running now or about to: today, tomorrow, or a day or two ago without a champion yet. Leagues run for weeks.
 const onNow = (e, champs) => !cancelled(e) && e.start <= dayFrom(1) && (e.kind === 'league' ? e.start >= dayFrom(-90) : e.start >= dayFrom(-2) && !champs.some((c) => c.teams.length));
 const HELP = `<details class="help"><summary>What do these numbers mean?</summary><dl>
@@ -478,11 +504,11 @@ function viewHome() {
   const teams = Object.values(notes()).filter((n) => n.star).map((n) => D.teamKey.get(`${n.prog}|${n.number}`)).filter(Boolean);
   const skus = pinned();
   const events = [...D.events.values()].filter((e) => skus.includes(e.sku)).sort((a, b) => (a.start < b.start ? -1 : 1));
-  const week = [...D.events.values()].filter((e) => e.start >= TODAY && e.start <= dayFrom(7) && !cancelled(e) && (D.regsE.get(e.id) || []).length)
+  const week = [...D.events.values()].filter((e) => until(e) >= TODAY && e.start <= dayFrom(7) && !cancelled(e) && (D.regsE.get(e.id) || []).length)
     .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : D.regsE.get(b.id).length - D.regsE.get(a.id).length)).slice(0, 5);
   const teamRow = (t) => {
     const s = stat(t.id);
-    const next = (D.regsT.get(t.id) || []).map((id) => D.events.get(id)).filter((e) => e && !e.played && e.start >= TODAY).sort((a, b) => (a.start < b.start ? -1 : 1))[0];
+    const next = (D.regsT.get(t.id) || []).map((id) => D.events.get(id)).filter((e) => e && !e.played && until(e) >= TODAY).sort((a, b) => (a.start < b.start ? -1 : 1))[0];
     const facts = [s.rating != null ? `${ratingLabel(t.prog)} ${fmt1(s.rating)}` : '', s.rank ? `Season rank #${s.rank}` : '', s.games && !progCoop(t.prog) ? `${s.w}-${s.l}-${s.t}` : '', s.skills ? `Skills ${s.skills}` : ''].filter(Boolean);
     return `<div class="pin"><div><a class="tm" href="#team-${t.id}">${esc(t.number)}</a> <span>${esc(t.name || '')}</span> ${tagP(t.prog)}
       <div class="muted small">${facts.join(' · ') || 'No results yet'}</div>
@@ -491,11 +517,11 @@ function viewHome() {
   const eventRow = (e) => {
     const n = (D.regsE.get(e.id) || []).length;
     return `<div class="pin"><div><a class="pinname" href="#event-${e.id}">${esc(e.name)}</a>
-      <div class="muted small">${tagP(e.prog)} ${esc([fmtDate(e.start), place(e), n ? count(n, 'team') : ''].filter(Boolean).join(' · '))}</div></div>${pinBtn(e)}</div>`;
+      <div class="muted small">${tagP(e.prog)} ${esc([e.start === TODAY ? 'Today' : fmtRange(e), place(e), n ? count(n, 'team') : ''].filter(Boolean).join(' · '))}</div></div>${pinBtn(e)}</div>`;
   };
-  const all = [...D.events.values()].filter((e) => !cancelled(e) && e.start >= TODAY && (D.regsE.get(e.id) || []).length)
+  const all = [...D.events.values()].filter((e) => !cancelled(e) && until(e) >= TODAY && (D.regsE.get(e.id) || []).length)
     .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : D.regsE.get(b.id).length - D.regsE.get(a.id).length));
-  const sets = { today: ['Today', all.filter((e) => e.start === TODAY)], week: ['This week', week], signature: ['Signature', all.filter((e) => /signature/i.test(e.qual || ''))], all: ['All', all] };
+  const sets = { today: ['Today', all.filter((e) => e.start <= TODAY)], week: ['This week', week], signature: ['Signature', all.filter((e) => /signature/i.test(e.qual || ''))], all: ['All', all] };
   const on = sets[UI.homeTab] ? UI.homeTab : week.length ? 'week' : 'all';
   const recent = store.get('recent', []).map(([kind, key]) => {
     if (kind === 'team') { const t = D.teamKey.get(key); return t ? `<a class="pin" href="#team-${t.id}"><span><b class="tm">${esc(t.number)}</b> ${esc(t.name || '')}</span>${tagP(t.prog)}</a>` : ''; }
@@ -529,7 +555,7 @@ function viewAccount() {
   view.innerHTML = user ? `
     <div class="head"><div><h1>Account</h1><div class="sub"><span>Signed in as <b>${esc(user)}</b>. Pins and notes follow this account.</span></div></div></div>
     <div class="panel acctbox">
-      <p class="muted small" id="amsg">${esc(s.error || (s.at ? `Saved ${s.at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}.` : 'Not saved yet.'))}</p>
+      <p class="muted small" id="amsg">${esc(s.error || (s.at ? `Saved ${fmtWhen(s.at)}.` : 'Not saved yet.'))}</p>
       <div class="qrow"><button type="button" class="btn" data-act="async">Save now</button><button type="button" class="btn ghost" data-act="asignout">Sign out</button></div>
       <p class="muted small" style="margin-top:16px">Signing out removes pins and notes from this device. They stay in your account.</p>
       <button type="button" class="btn ghost loss" data-act="adelete">Delete account</button>
@@ -551,14 +577,14 @@ function viewEvents() {
   let list = [...D.events.values()].filter((e) =>
     (!grade || eventGrades(e.id).has(grade)) &&
     (!UI.evProg || e.prog === UI.evProg) && (!UI.evRegion || e.region === UI.evRegion) &&
-    (UI.evTab === 'upcoming' ? !e.played && !cancelled(e) && (e.start >= TODAY || e.ahead) : e.played));
+    (UI.evTab === 'upcoming' ? !e.played && !cancelled(e) && (until(e) >= TODAY || e.ahead) : e.played));
   const types = TYPES.map(([k, label, test]) => ({ k, label, n: list.filter(test).length })).filter((t) => t.n || t.k === UI.evType);
   const inType = typeTest(UI.evType);
   if (inType) list = list.filter(inType);
   list.sort((a, b) => (UI.evTab === 'upcoming' ? (a.start < b.start ? -1 : 1) : (a.start > b.start ? -1 : 1)));
   const row = (e) => {
     const n = (D.regsE.get(e.id) || []).length;
-    return `<a class="ev" href="#event-${e.id}"><b>${esc(e.name)}</b><span class="meta">${tagP(e.prog)} <span>${esc(place(e))}</span>${n ? `<span>${count(n, 'team')}</span>` : ''}</span><time>${esc(dayLabel(e.start))}</time></a>`;
+    return `<a class="ev" href="#event-${e.id}"><b>${esc(e.name)}</b><span class="meta">${tagP(e.prog)} <span>${esc(place(e))}</span>${n ? `<span>${count(n, 'team')}</span>` : ''}</span><time>${esc(dayLabel(e))}</time></a>`;
   };
   const pick = (id, label, all, options, on) => `<select id="${id}" aria-label="${label}"><option value="">${all}</option>${options.map(([v, l]) => `<option value="${esc(v)}" ${on === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   view.innerHTML = `
@@ -578,6 +604,13 @@ function viewEvents() {
   bindSearch($('#hsearch'));
 }
 
+// Planned times are in UTC. Some events were set up with the wrong date; those times mean nothing, so skip them.
+const dayOf = (m) => new Date(m.time + 'Z').toLocaleDateString('en-CA');
+function goodTime(m) {
+  if (!m.time) return false;
+  const e = D.events.get(m.ev), t = Date.parse(m.time + 'Z');
+  return !e?.start || (t > parseDay(e.start) - 36 * 3600000 && t < +parseDay(lastDay(e)) + 36 * 3600000);
+}
 // ---- Event
 function viewEvent(id, tab) {
   setNav('events');
@@ -592,7 +625,7 @@ function viewEvent(id, tab) {
   const grade = gradeSwitch(regs);
   evGrade = grade.on;
   view.innerHTML = `
-    <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtDate(e.start, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${e.qual ? `<span class="pill">${esc(e.qual)}</span>` : ''} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div></div>
+    <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtRange(e, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${e.qual ? `<span class="pill">${esc(e.qual)}</span>` : ''} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div></div>
     ${champs.map((c) => `<div class="champ">Champions${champs.length > 1 ? ' · division ' + c.div : ''} ${c.teams.length ? c.teams.map((t) => teamLink(t, { name: false })).join(' ') : '<span>not decided</span>'}<small>${esc(c.detail)}</small></div>`).join('')}
     ${watched()?.ev === id || onNow(e, champs) ? queueBox(id) : e.start > dayFrom(1) && !cancelled(e) ? '<p class="muted small">Queue alerts can be turned on here the day before the event.</p>' : ''}
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-act="evt" data-ev="${id}" data-v="${k}" aria-selected="${tab === k}">${esc(l)}</button>`).join('')}</div>
@@ -636,19 +669,26 @@ function eventRankings(id) {
   return `<div class="panel">${table(cols, rs)}</div>`;
 }
 
-const isAhead = (m) => (D.events.get(m.ev)?.start || '') >= TODAY || (m.time || '').slice(0, 10) >= TODAY;
+const isAhead = (m) => lastDay(D.events.get(m.ev) || { start: '' }) >= TODAY || (goodTime(m) && dayOf(m) >= TODAY);
 const matchName = (m) => `${ROUND[m.round] || 'M'}${m.round === 1 || m.round === 2 ? m.num : ` ${m.inst}-${m.num}`}`;
-const clock = (m) => (m.time ? new Date(m.time + 'Z').toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : '–');
+const clock = (m) => (goodTime(m) ? fmtTime(m.time + 'Z') : '–');
 const chance = (p) => `<b class="${p >= 0.5 ? 'red' : 'blue'}">${p >= 0.5 ? 'Red' : 'Blue'} ${pct(Math.max(p, 1 - p))}</b>`;
 
 function matchTable(ms, me) {
   const coop = ms.every(isCoop);
   const side = (ids) => ids.map((t) => teamChip(t, me)).join('');
+  const video = new Map([...new Set(ms.map((m) => m.ev))].map((id) => [id, hasVideo(id)]));
+  const days = new Set(ms.filter(goodTime).map(dayOf));
+  let day = '';
   const rows = ms.map((m) => {
+    const d = days.size > 1 && goodTime(m) && dayOf(m) !== day ? (day = dayOf(m)) : '';
+    const head = d ? `<tr class="dayrow"><td colspan="6">${esc(fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' }))}</td></tr>` : '';
     const solo = isCoop(m), est = !m.scored && isAhead(m) ? predict(m.red, solo ? [] : m.blue) : null;
     let score, pick = '–';
     if (solo) {
       score = m.scored ? `<span class="box">${m.rs}</span>` : est ? `<span class="box est">${fmt0(est.rs)}</span>` : '–';
+    } else if (unplayed(m)) {
+      score = '<span class="muted small">Not played</span>';
     } else if (m.scored) {
       score = `<span class="box r ${m.rs > m.bs ? 'won' : ''}">${m.rs}</span><span class="box b ${m.bs > m.rs ? 'won' : ''}">${m.bs}</span>`;
       if (m.pre != null) { const hit = m.rs !== m.bs && (m.rs > m.bs) === (m.pre >= 0.5); pick = `${chance(m.pre)} <span class="${m.rs === m.bs ? 'muted' : hit ? 'win' : 'loss'}">${m.rs === m.bs ? 'tie' : hit ? '✓' : '✗'}</span>`; }
@@ -656,11 +696,14 @@ function matchTable(ms, me) {
       score = `<span class="box r est">${fmt0(est.rs)}</span><span class="box b est">${fmt0(est.bs)}</span>`;
       pick = chance(est.p);
     } else score = '–';
-    const watch = m.time && m.scored && m.round !== 1 ? `<a class="watch" href="#jumper-${m.ev}-${(D.byEvent.get(m.ev) || []).filter((x) => x.round !== 1 && (x.red.length || x.blue.length)).indexOf(m)}" aria-label="Watch ${esc(matchName(m))}">▶</a>` : '';
-    return `<tr><td><b class="mn">${esc(matchName(m))}</b>${watch}</td><td class="hide-s muted">${esc(clock(m))}</td><td class="al red" ${solo ? 'colspan="1"' : ''}>${side(m.red)}</td><td class="sc">${score}</td>${coop ? '' : `<td class="al blue">${side(m.blue)}</td><td class="n pick">${pick}</td>`}</tr>`;
+    const watch = m.scored && (m.rs || m.bs) && m.round !== 1 && video.get(m.ev) ? `<a class="watch" href="#jumper-${m.ev}-${(D.byEvent.get(m.ev) || []).filter((x) => x.round !== 1 && (x.red.length || x.blue.length)).indexOf(m)}" aria-label="Watch ${esc(matchName(m))}">▶</a>` : '';
+    return `${head}<tr><td><b class="mn">${esc(matchName(m))}</b>${watch}${goodTime(m) ? `<span class="mtime">${esc(clock(m))}</span>` : ''}</td><td class="hide-s muted">${esc(clock(m))}</td><td class="al red" ${solo ? 'colspan="1"' : ''}>${side(m.red)}</td><td class="sc">${score}</td>${coop ? '' : `<td class="al blue">${side(m.blue)}</td><td class="n pick">${pick}</td>`}</tr>`;
   }).join('');
   return `<div class="scroll"><table class="mt"><thead><tr><th>Match</th><th class="hide-s">Time</th><th>${coop ? 'Partners' : 'Red'}</th><th class="sc">Score</th>${coop ? '' : '<th>Blue</th><th class="n">Pick</th>'}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
+
+// A play button only where there is a video to play.
+const hasVideo = (id) => window.scoutMore.hasVideo(id, kit);
 
 let matchQ = '';
 function eventMatches(id) {
@@ -668,7 +711,7 @@ function eventMatches(id) {
   if (!all.length) return '<div class="empty">No match schedule is published for this event.</div>';
   const called = all.filter((m) => m.scored && m.pre != null && !isCoop(m) && m.rs !== m.bs);
   const right = called.filter((m) => (m.rs > m.bs) === (m.pre >= 0.5)).length;
-  const note = [called.length ? `The pick called ${right} of ${called.length} results before they were played.` : '', all.some((m) => !m.scored && isAhead(m)) ? 'Dashed scores are estimates.' : '', all.some((m) => m.time) ? 'Times are shown in your time zone.' : '', called.length && called.length < all.length ? 'A dash under Pick means there was too little history to call it.' : ''].filter(Boolean).join(' ');
+  const note = [called.length ? `The pick called ${right} of ${called.length} results before they were played.` : '', all.some((m) => !m.scored && isAhead(m)) ? 'Dashed scores are estimates.' : '', all.some(goodTime) ? `Times are the planned start, in your time zone${ZONE ? ` (${ZONE})` : ''}.` : '', called.length && called.length < all.length ? 'A dash under Pick means there was too little history to call it.' : ''].filter(Boolean).join(' ');
   return `<div class="bar-row"><input type="text" id="mq" data-ev="${id}" placeholder="Filter by team" value="${esc(matchQ)}" aria-label="Show one team's matches"><span class="muted small">${note}</span></div><div id="mbody" class="stackv"></div>`;
 }
 function renderMatches(id) {
@@ -838,7 +881,7 @@ function viewTeam(id) {
   if (!t) return notFound('team');
   const s = stat(id), coop = progCoop(t.prog);
   const evs = [...new Set([...(D.regsT.get(id) || [])])].map((e) => D.events.get(e)).filter(Boolean).sort((a, b) => (a.start > b.start ? -1 : 1));
-  const past = evs.filter((e) => e.played), up = evs.filter((e) => !e.played && e.start >= TODAY).reverse();
+  const past = evs.filter((e) => e.played), up = evs.filter((e) => !e.played && until(e) >= TODAY).reverse();
   const n = noteOf(t) || { r: {}, tags: [], text: '' };
   const ms = (D.byTeam.get(id) || []).filter((m) => m.round !== 1);
   view.innerHTML = `
@@ -858,14 +901,14 @@ function viewTeam(id) {
         ${ms.some((m) => !m.scored && isAhead(m)) ? `<div class="panel"><h3>Next matches</h3>${matchTable(ms.filter((m) => !m.scored && isAhead(m)), [id])}</div>` : ''}
         <div class="panel hide-s"><h3>Match scores this season</h3>${ms.filter((m) => m.scored).length ? `<div class="fig" data-chart="team" data-team="${id}"></div><p class="muted small" style="margin:6px 0 0">Each dot is the alliance score in one match${coop ? '' : ', green for wins and red for losses'}. The line is the 5-match average.</p>` : '<div class="empty">No scored matches yet.</div>'}</div>
         <div class="panel"><h3>Events</h3>${past.length ? table([
-          { h: 'Event', r: (e) => `${eventLink(e.id)}<span class="nm">${esc(fmtDate(e.start))} · ${esc(place(e))}</span>` },
+          { h: 'Event', r: (e) => `${eventLink(e.id)}<span class="nm">${esc(fmtRange(e))} · ${esc(place(e))}</span>` },
           { h: 'Place', n: 1, r: (e) => (D.rankE.get(e.id) || []).find((r) => r.team === id)?.rank ?? '–' },
           ...(coop ? [] : [{ h: 'W-L-T', n: 1, r: (e) => { const r = (D.rankE.get(e.id) || []).find((x) => x.team === id); return r ? `${r.w}-${r.l}-${r.t}` : '–'; } }]),
           { h: 'OPR', n: 1, r: (e) => fmt1(eventOPR(e.id).get(id)?.opr) },
           { h: 'Skills', n: 1, hide: 1, r: (e) => (D.skillE.get(e.id) || []).find((x) => x.team === id)?.tot ?? '–' },
           { h: '', r: (e) => (s.titles.includes(e.id) ? '<span class="pill gold">Champion</span>' : '') },
         ], past) : '<p class="muted">No results yet this season.</p>'}
-        ${up.length ? `<h3 style="margin-top:16px">Registered for</h3>${up.map((e) => `<a class="evrow" href="#event-${e.id}"><span class="pill">${esc(fmtDate(e.start))}</span> <b>${esc(e.name)}</b> <span class="muted small">${esc(place(e))}</span></a>`).join('')}` : ''}</div>
+        ${up.length ? `<h3 style="margin-top:16px">Registered for</h3>${up.map((e) => `<a class="evrow" href="#event-${e.id}"><span class="pill">${esc(fmtRange(e))}</span> <b>${esc(e.name)}</b> <span class="muted small">${esc(place(e))}</span></a>`).join('')}` : ''}</div>
         ${past.length ? `<div class="panel"><h3>Matches</h3>${past.map((e) => { const em = ms.filter((m) => m.ev === e.id); return em.length ? `<details ${e === past[0] ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;padding:6px 0">${esc(e.name)} <span class="muted small">${count(em.length, 'match', 'matches')}</span></summary>${matchTable(em, [id])}</details>` : ''; }).join('')}</div>` : ''}
       </div>
       <div class="panel" style="position:sticky;top:84px"><h3>Your scouting notes</h3>
@@ -874,7 +917,7 @@ function viewTeam(id) {
         <label for="ntext" class="small muted">Notes</label>
         <textarea id="ntext" data-team="${id}" placeholder="Robot design, auton routine, driver, who they work well with…">${esc(n.text || '')}</textarea>
         <div style="margin-top:8px"><button class="btn" data-act="nsave" data-team="${id}">Save notes</button><span id="nmsg" class="saved"></span></div>
-        <p class="muted small" style="margin:10px 0 0">Saved in this browser only.${n.updated ? ` Last saved ${esc(new Date(n.updated).toLocaleString())}.` : ''}</p>
+        <p class="muted small" style="margin:10px 0 0">Saved in this browser only.${n.updated ? ` Last saved ${esc(fmtWhen(n.updated))}.` : ''}</p>
       </div>
     </div>`;
   drawCharts();
@@ -882,7 +925,7 @@ function viewTeam(id) {
 
 function drawTeamChart(el) {
   const id = +el.dataset.team; const coop = progCoop(D.teams.get(id)?.prog);
-  const ms = (D.byTeam.get(id) || []).filter((m) => m.round !== 1 && m.scored);
+  const ms = (D.byTeam.get(id) || []).filter((m) => m.round !== 1 && m.scored && !unplayed(m));
   const pts = ms.map((m) => { const red = m.red.includes(id); const mine = red ? m.rs : m.bs, opp = red ? m.bs : m.rs; return { m, v: mine, res: coop || opp == null ? 0 : mine > opp ? 1 : mine < opp ? -1 : 0 }; });
   const W = el.clientWidth, H = el.clientHeight, L = 36, R = 10, T = 14, B = 24;
   if (W < 120 || H < 80 || !pts.length) return;
@@ -1063,7 +1106,7 @@ function route() {
   return viewHome();
 }
 // What the pages in more.js may use.
-const kit = { $, esc, view, store, setNav, stat, seasonStats, skillsBoard, teamLink, tagP, place, fmtDate, fmt1, fmt0, matchName, clock, ratingLabel, PROG, get D() { return D; } };
+const kit = { $, esc, view, store, setNav, stat, seasonStats, skillsBoard, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, get D() { return D; } };
 
 const rerender = () => { const y = window.scrollY, q = matchQ; route(); matchQ = q; window.scrollTo(0, y); };
 
@@ -1156,7 +1199,7 @@ function bindSearch(input) {
     const byNumber = (t) => t.number.toLowerCase().startsWith(q);
     const teams = [...D.teams.values()].filter((t) => byNumber(t) || (q.length > 2 && `${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q))).sort((a, b) => byNumber(b) - byNumber(a) || (stat(b.id).games || 0) - (stat(a.id).games || 0)).slice(0, 10);
     const evs = q.length > 2 ? [...D.events.values()].filter((e) => `${e.name} ${e.city}`.toLowerCase().includes(q)).slice(0, 5) : [];
-    box.innerHTML = teams.map((t) => `<a href="#team-${t.id}">${tagP(t.prog)} <b>${esc(t.number)}</b> <small>${esc(t.name || '')} · ${esc(place(t))}</small></a>`).join('') + evs.map((e) => `<a href="#event-${e.id}">${tagP(e.prog)} <span>${esc(e.name)}</span> <small>${esc(fmtDate(e.start))}</small></a>`).join('') || '<a>No matches</a>';
+    box.innerHTML = teams.map((t) => `<a href="#team-${t.id}">${tagP(t.prog)} <b>${esc(t.number)}</b> <small>${esc(t.name || '')} · ${esc(place(t))}</small></a>`).join('') + evs.map((e) => `<a href="#event-${e.id}">${tagP(e.prog)} <span>${esc(e.name)}</span> <small>${esc(fmtRange(e))}</small></a>`).join('') || '<a>No matches</a>';
     box.hidden = false;
   });
   input.addEventListener('keydown', (e) => {

@@ -4,10 +4,9 @@
 'use strict';
 
 // ------------------------------------------------------------------ livestream jumper
-// A match's place in a video = a spot the viewer marked, plus the difference in scheduled times.
+// sync.js works out where each match is; this page plays it and lets the viewer correct it.
 const videoId = (url) => /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|embed\/|shorts\/))([\w-]{11})/.exec(url)?.[1] || null;
-const SAME_DAY = 16 * 3600 * 1000, LEAD = 5;
-const ms = (m) => (m.time ? Date.parse(m.time + 'Z') : null);
+const { LEAD, key, ms, elim, played, layout, fromResults, place: placeAll } = window.scoutSync;
 const saved = (k, sku) => k.store.get('streams', {})[sku] || { added: [], marks: [] };
 const keep = (k, sku, v) => { const all = k.store.get('streams', {}); all[sku] = v; k.store.set('streams', all); };
 const linksOf = (k, e) => [...new Set([...(k.D.info[e.id]?.s || []), ...saved(k, e.sku).added])];
@@ -39,65 +38,21 @@ async function load(k, id, start, onError) {
   });
 }
 
-// Where in which video a match is. Marks pin a match to a moment in a video; between two marks the
-// offset slides from one to the other (events drift), and past the ends the nearest mark's offset holds.
-const elim = (m) => m.round !== 2;
-// Both alliances on zero means it was never played (events often stop quals early).
-const played = (m) => m.scored && !(!m.rs && !m.bs);
-// Timestamps that come with the event (checked by hand), placed by match name.
-function presets(k, e, list) {
-  return (k.D.info[e.id]?.k || []).map(([v, name, t]) => { const m = list.find((x) => k.matchName(x) === name); return m && m.time ? { v, m: ms(m), t, elim: elim(m) } : null; }).filter(Boolean);
-}
-// A result appears when a match has just ended and been entered: about this long after it started.
-const RESULT_LAG = 190;
-function fromResult(live, m, ids) {
-  const seen = live?.matches?.[m.lid]?.seen;
-  if (!seen) return null;
-  const v = ids.find((x) => live.starts[x] && seen > live.starts[x] && seen - live.starts[x] < 14 * 3600000);
-  return v ? { v, m: ms(m), t: Math.max(0, (seen - live.starts[v]) / 1000 - RESULT_LAG) } : null;
-}
-
-// Marks, best first: the viewer's own, then hand-checked ones, then result times.
-// Quals and elims are placed only from their own marks: alliance selection sits between them for an
-// unknown time, and elim "scheduled" times are placeholders.
-function spot(k, e, m, shared, live, list) {
-  const t = ms(m);
-  if (t == null) return null;
-  const ids = playable(k, e);
-  const own = saved(k, e.sku).marks.map((a) => ({ ...a, elim: list.some((x) => elim(x) && ms(x) === a.m) }));
-  const all = [...own, ...shared.filter((s) => !own.some((o) => o.v === s.v && Math.abs(o.m - s.m) < 60000))];
-  const mine = own.some((a) => ids.includes(a.v) && Math.abs(a.m - t) < 1000);
-  const timed = !mine && fromResult(live, m, ids);
-  if (timed) return { v: timed.v, t: Math.max(0, timed.t - LEAD), exact: true, timed: true };
-  if (!mine && !played(m)) return null;
-  const near = all.filter((a) => a.elim === elim(m) && ids.includes(a.v) && Math.abs(t - a.m) < SAME_DAY);
-  if (!near.length) return null;
-  const closest = near.slice().sort((x, y) => Math.abs(t - x.m) - Math.abs(t - y.m))[0];
-  const same = near.filter((a) => a.v === closest.v).sort((x, y) => x.m - y.m);
-  const off = (a) => a.t - a.m / 1000;
-  const lo = same.filter((a) => a.m <= t).pop(), hi = same.find((a) => a.m >= t);
-  let at;
-  if (lo && hi) at = hi.m > lo.m ? t / 1000 + off(lo) + ((t - lo.m) / (hi.m - lo.m)) * (off(hi) - off(lo)) : lo.t; // on a timed match: use its time
-  else {
-    // Past either end of the synced matches: keep the pace the video has been running at, if two
-    // marks far enough apart show it (streams often run slower than the schedule). Else keep the offset.
-    const [p, q] = !hi ? [same[same.length - 2], same[same.length - 1]] : [same[0], same[1]];
-    const pace = p && q && q.m - p.m > 600000 ? (q.t - p.t) / ((q.m - p.m) / 1000) : 1;
-    const ref = !hi ? q : p;
-    at = pace > 0.7 && pace < 3 ? ref.t + ((t - ref.m) / 1000) * pace : t / 1000 + off(closest);
-  }
-  // A qual cannot fall after the elims have started in the same video.
-  if (!mine && !elim(m) && all.some((a) => a.elim && a.v === closest.v && Math.abs(t - a.m) < SAME_DAY && at >= a.t)) return null;
-  return { v: closest.v, t: Math.max(0, at - LEAD), exact: Math.abs(closest.m - t) < 1000 };
+// Known moments for this event: the viewer's own syncs, times checked by hand, and results seen live.
+function anchorsOf(k, e, list, live) {
+  const at = new Map(list.map((m, i) => [key(m), i]));
+  const own = saved(k, e.sku).marks.map((a) => ({ v: a.v, t: a.t, by: 'own', i: a.k != null ? at.get(a.k) : list.findIndex((m) => ms(m) != null && Math.abs(ms(m) - a.m) < 1000) }));
+  const hand = (k.D.info[e.id]?.k || []).map(([v, name, t]) => ({ v, t, by: 'hand', i: list.findIndex((m) => k.matchName(m) === name) }));
+  return [...fromResults(list, live, playable(k, e)), ...hand, ...own].filter((a) => a.i >= 0);
 }
 const hms = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
 
 function picker(k) {
   const { D, esc, tagP, fmtDate, place, view } = k;
   const today = new Date().toLocaleDateString('en-CA');
-  const onNow = (e) => e.start <= today && (D.info[e.id]?.e || e.start).slice(0, 10) >= today && linksOf(k, e).length;
+  const onNow = (e) => e.start <= today && k.lastDay(e) >= today && linksOf(k, e).length;
   const events = [...D.events.values()].filter((e) => e.start && (schedule(k, e.id).length || onNow(e))).sort((a, b) => (a.start > b.start ? -1 : 1));
-  const row = (e) => `<a class="ev" href="#jumper-${e.id}"><b>${esc(e.name)}</b><span class="meta">${tagP(e.prog)} <span>${esc(place(e))}</span>${linksOf(k, e).length ? '<span class="pill on">Has a stream</span>' : ''}</span><time>${esc(fmtDate(e.start))}</time></a>`;
+  const row = (e) => `<a class="ev" href="#jumper-${e.id}"><b>${esc(e.name)}</b><span class="meta">${tagP(e.prog)} <span>${esc(place(e))}</span>${playable(k, e).length ? `<span class="pill on">${D.info[e.id]?.k?.length ? 'Match times ready' : 'Has a stream'}</span>` : linksOf(k, e).length ? '<span class="pill">Opens on YouTube</span>' : ''}</span><time>${esc(k.fmtRange(e))}</time></a>`;
   view.innerHTML = `
     <div class="head"><div><h1>Jumper</h1><div class="sub">Watch an event's livestream and skip straight to a match.</div></div></div>
     <input type="search" id="jq" class="wide" placeholder="Find an event by name or city" aria-label="Find an event">
@@ -118,11 +73,13 @@ function jumper(evArg, matchArg, k) {
   clearInterval(watching);
   const e = D.events.get(+evArg);
   if (!e) return picker(k);
-  let list = schedule(k, e.id).map((m) => ({ ...m })), live = null, shared = presets(k, e, list);
-  const day = (m) => (m.time ? new Date(m.time + 'Z').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : 'Time not set');
-  let length = 0, q = '', kind = '', last = matchArg != null && list[+matchArg] ? +matchArg : null, spots = [];
+  let list = schedule(k, e.id).map((m) => ({ ...m })), live = null;
+  const oneDay = k.lastDay(e) === e.start;
+  const day = (m) => (k.goodTime(m) ? new Date(ms(m)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '');
+  const lengths = k.store.get('lengths', {});
+  let q = '', kind = '', last = matchArg != null && list[+matchArg] ? +matchArg : null, spots = [];
   view.innerHTML = `
-    <div class="head"><div><div class="sub" style="margin:0 0 8px"><a href="#jumper">All streams</a></div><h1>${esc(e.name)}</h1><div class="sub">${esc(fmtDate(e.start, { month: 'short', day: 'numeric', year: 'numeric' }))} · <a href="#event-${e.id}">Event page</a></div></div></div>
+    <div class="head"><div><div class="sub" style="margin:0 0 8px"><a href="#jumper">All streams</a></div><h1>${esc(e.name)}</h1><div class="sub">${esc(k.fmtRange(e, { month: 'short', day: 'numeric', year: 'numeric' }))} · <a href="#event-${e.id}">Event page</a></div></div></div>
     <div class="jstick">
       <div class="player" id="player"></div>
       <div class="nudge" id="nudge"><button type="button" data-n="-60">−1m</button><button type="button" data-n="-30">−30s</button><button type="button" data-n="-10">−10s</button><button type="button" data-n="-5">−5s</button><button type="button" id="jpp" aria-label="Play or pause">⏯</button><button type="button" data-n="5">+5s</button><button type="button" data-n="10">+10s</button><button type="button" data-n="30">+30s</button><button type="button" data-n="60">+1m</button></div>
@@ -133,7 +90,8 @@ function jumper(evArg, matchArg, k) {
     <div class="panel" style="margin-top:14px"><h3>Matches</h3>
       <div class="chips" id="jkind"><button type="button" class="chip" data-k="" aria-pressed="true">All</button><button type="button" class="chip" data-k="q">Quals</button><button type="button" class="chip" data-k="e">Elims</button></div>
       <input type="text" id="jteam" class="wide" placeholder="Search: team number, Q12, R16…" aria-label="Search matches">
-      <div id="jmatches"></div></div>
+      <div id="jmatches"></div>
+      <p class="small muted" id="jkey" style="margin:10px 0 0"></p></div>
     <div id="jsources" style="margin-top:14px"></div>`;
   const say = (t) => { const el = k.$('#jmsg'); if (el) el.textContent = t; };
   const broken = () => say('YouTube would not play this video here. Use the link under Streams to open it on YouTube.');
@@ -153,54 +111,49 @@ function jumper(evArg, matchArg, k) {
   };
   const wanted = (m) => {
     const t = q.replace(/^#/, '').toLowerCase().replace(/\s/g, '');
-    const elim = m.round !== 2;
-    if ((kind === 'q' && elim) || (kind === 'e' && !elim)) return false;
+    if ((kind === 'q' && elim(m)) || (kind === 'e' && !elim(m))) return false;
     if (!t) return true;
     return matchName(m).toLowerCase().replace(/\s/g, '').startsWith(t) || m.red.concat(m.blue).some((x) => D.teams.get(x)?.number.toLowerCase().startsWith(t));
   };
   const matches = () => {
-    spots = list.map((m) => {
-      const at = spot(k, e, m, shared, live, list);
-      // Never offer a time past the end of the video.
-      return at && at.v === current && length > 60 && !live?.live && at.t > length - 20 ? null : at;
-    });
+    const running = live?.live && Object.fromEntries(Object.entries(live.starts || {}).filter(([v]) => playable(k, e).includes(v) && !lengths[v]));
+    spots = placeAll(list, anchorsOf(k, e, list, live), { oneDay, ids: playable(k, e), lengths, live: running || null });
     const side = (ids, c) => `<span class="${c}">${ids.map((t) => teamLink(t, { name: false })).join(' ')}</span>`;
     let lastDay = '', html = '';
     list.forEach((m, i) => {
       if (!wanted(m)) return;
       const at = spots[i], d = day(m);
-      if (d !== lastDay) { html += `<div class="jday">${esc(d)}</div>`; lastDay = d; }
-      const score = m.scored ? ` · ${m.rs}${m.bs != null ? '–' + m.bs : ''}` : '';
+      if (d && d !== lastDay) { html += `<div class="jday">${esc(d)}</div>`; lastDay = d; }
+      const score = !m.scored ? '' : !played(m) ? 'Not played' : `${m.rs}${m.bs != null ? '–' + m.bs : ''}`;
       const vs = m.blue.length ? ` <span class="muted small">vs</span> ${side(m.blue, 'blue')}` : '';
-      html += `<div class="jrow ${i === last ? 'on' : ''}" id="j${i}"><div><b class="mn">${esc(matchName(m))}</b> <span class="muted small">${esc(clock(m))}${score}</span><div>${side(m.red, 'red')}${vs}</div></div>
-        <div class="acts"><button type="button" class="btn" data-play="${i}" ${at ? '' : 'disabled'} aria-label="Watch ${esc(matchName(m))}">▶ ${at ? hms(at.t) : ''}${at?.timed ? ' <small title="Timed from when the result came in">⏱</small>' : ''}</button><button type="button" class="btn ghost" data-mark="${i}" ${m.time ? '' : 'disabled'}>${at?.exact ? 'Re-sync' : 'Sync'}</button></div></div>`;
+      html += `<div class="jrow ${i === last ? 'on' : ''}" id="j${i}"><div><b class="mn">${esc(matchName(m))}</b> <span class="muted small">${[k.goodTime(m) ? esc(clock(m)) : '', score].filter(Boolean).join(' · ')}</span><div>${side(m.red, 'red')}${vs}</div></div>
+        <div class="acts"><button type="button" class="btn" data-play="${i}" ${at ? '' : 'disabled'} aria-label="Watch ${esc(matchName(m))}">▶ ${at ? (at.exact ? '' : '~') + hms(at.t) : ''}${at?.by === 'result' ? ' <small>⏱</small>' : ''}</button><button type="button" class="btn ghost" data-mark="${i}">${at?.exact ? 'Re-sync' : 'Sync'}</button>${at?.by === 'own' ? `<button type="button" class="icon" data-unmark="${i}" aria-label="Remove your sync for ${esc(matchName(m))}">✕</button>` : ''}</div></div>`;
     });
     k.$('#jmatches').innerHTML = html || '<p class="muted small">No matches found.</p>';
+    const some = (f) => spots.some((s) => s && f(s));
+    k.$('#jkey').textContent = [some((s) => !s.exact) && '~ means the time is estimated from the matches around it.', some((s) => s.by === 'result') && '⏱ means it was timed from when the result came in.', list.some((m, i) => elim(m) && !spots[i]) && some((s) => s) && !list.some((m, i) => elim(m) && spots[i]) && 'Elims have no times yet. Sync one elim match to fill in the rest.'].filter(Boolean).join(' ');
   };
   // A second sync far from the first is what makes the rest of the day line up.
   const farOne = () => {
-    const ts = saved(k, e.sku).marks.filter((a) => playable(k, e).includes(a.v)).map((a) => a.m);
-    if (!ts.length) return -1;
+    const own = anchorsOf(k, e, list, null).filter((a) => a.by === 'own'), line = layout(list, oneDay);
+    if (!own.length) return -1;
+    const { part } = line[own[0].i], xs = own.filter((a) => line[a.i].part === part).map((a) => line[a.i].x);
     const far = [];
-    list.forEach((m, i) => {
-      const t = ms(m);
-      if (t == null || m.round !== 2 || Math.abs(t - ts[0]) > SAME_DAY) return;
-      far.push([i, Math.min(...ts.map((x) => Math.abs(t - x)))]);
-    });
-    const top = Math.max(0, ...far.map((x) => x[1]));
-    if (top < 45 * 60000) return -1;
+    list.forEach((m, i) => { if (!elim(m) && played(m) && line[i].part === part) far.push([i, Math.min(...xs.map((x) => Math.abs(line[i].x - x)))]); });
+    const top = Math.max(0, ...far.map((f) => f[1]));
+    if (top < 2700) return -1;
     // About 70% of the way to the farthest match: far enough to show the pace, not at the very end.
     return far.reduce((p, c) => (Math.abs(c[1] - top * 0.7) < Math.abs(p[1] - top * 0.7) ? c : p))[0];
   };
   const help = () => say(!playable(k, e).length ? 'Add a YouTube video link to start.'
     : live?.live ? 'Live: each match gets a ⏱ timestamp as its result comes in.'
-    : shared.length && !saved(k, e.sku).marks.length ? 'Timestamps are filled in. Press ▶ on any match; if it lands early or late, nudge and press Save.'
+    : D.info[e.id]?.k?.length && !saved(k, e.sku).marks.length ? 'Timestamps are filled in. Press ▶ on any match; if it lands early or late, nudge and press Save.'
     : saved(k, e.sku).marks.length > 1 ? 'Press ▶ to jump to a match. Landed early or late? Nudge the video, then press Save.'
       : saved(k, e.sku).marks.length ? (farOne() >= 0 ? `Match times slip during the day. For better aim, press ▶ on ${matchName(list[farOne()])}, nudge the video to where it starts, then press Save.` : 'Press ▶ to jump to a match. Landed early or late? Nudge the video, then press Save.')
       : 'To sync: find any match in the video, pause where it starts, then press Sync beside that match. The others follow.');
   const offer = () => {
     const box = k.$('#jsave'); if (!box) return;
-    box.hidden = last == null || !list[last]?.time;
+    box.hidden = last == null || !list[last];
     if (!box.hidden) k.$('#jsavebtn').textContent = `Save this as the start of ${matchName(list[last])}`;
   };
   const mark = (i) => {
@@ -208,8 +161,14 @@ function jumper(evArg, matchArg, k) {
     const t = player.getCurrentTime();
     if (!t) return say('Play the video to the start of that match first.');
     const m = list[i], s = saved(k, e.sku);
-    keep(k, e.sku, { ...s, marks: [...s.marks.filter((a) => !(a.v === current && Math.abs(a.m - ms(m)) < 60000)), { v: current, m: ms(m), t }] });
-    matches(); say(`Saved: ${matchName(m)} starts at ${hms(t)}. Press ▶ on any match from that day.`);
+    keep(k, e.sku, { ...s, marks: [...s.marks.filter((a) => !sameMark(a, m)), { v: current, k: key(m), m: ms(m), t }] });
+    matches(); say(`Saved: ${matchName(m)} starts at ${hms(t)}. The matches around it now follow.`);
+  };
+  const sameMark = (a, m) => (a.k != null ? a.k === key(m) : ms(m) != null && Math.abs(a.m - ms(m)) < 1000);
+  const unmark = (i) => {
+    const s = saved(k, e.sku);
+    keep(k, e.sku, { ...s, marks: s.marks.filter((a) => !sameMark(a, list[i])) });
+    matches(); say(`Removed your sync for ${matchName(list[i])}.`);
   };
   const play = (i) => {
     const at = spots[i];
@@ -233,18 +192,21 @@ function jumper(evArg, matchArg, k) {
 
   // Results and match times from the server, refreshed while the event is on.
   const here = () => k.$('#jmatches') && location.hash.startsWith('#jumper-' + e.id);
-  const key = (m) => [m.div, m.round, m.inst, m.num].join('|');
+  const teamwork = ['ENG', 'ADC', 'PRO'].includes(e.prog);
   const merge = (state) => {
     const have = new Map(list.map((m) => [key(m), m]));
+    const lastKey = last != null && key(list[last]);
     let added = false;
     for (const [lid, r] of Object.entries(state.matches || {})) {
-      const red = r.red.filter((t) => D.teams.has(t)), blue = r.blue.filter((t) => D.teams.has(t));
+      let red = r.red.filter((t) => D.teams.has(t)), blue = r.blue.filter((t) => D.teams.has(t)), { bs } = r;
+      // Teamwork games list the two partners as red and blue, but they share one score.
+      if (teamwork) { red = red.concat(blue); blue = []; bs = null; }
       const m = have.get(key(r));
-      if (m) { m.lid = lid; if (r.scored) Object.assign(m, { scored: true, rs: r.rs, bs: r.bs }); }
-      else if (red.length || blue.length) { list.push({ ev: e.id, div: r.div, round: r.round, inst: r.inst, num: r.num, time: r.time && r.time.slice(0, 19), scored: r.scored, rs: r.rs, bs: r.bs, red, blue, lid }); added = true; }
+      if (m) { m.lid = lid; if (r.scored) Object.assign(m, { scored: true, rs: r.rs, bs }); }
+      else if (red.length || blue.length) { list.push({ ev: e.id, div: r.div, round: r.round, inst: r.inst, num: r.num, time: r.time && r.time.slice(0, 19), scored: r.scored, rs: r.rs, bs, red, blue, lid }); added = true; }
     }
-    if (added) list.sort(D.cmp);
-    shared = presets(k, e, list);
+    // New matches shift the rows, so find the one being watched again.
+    if (added) { list.sort(D.cmp); if (lastKey) last = list.findIndex((m) => key(m) === lastKey); }
   };
   let timer = null;
   const refresh = async () => {
@@ -270,8 +232,9 @@ function jumper(evArg, matchArg, k) {
   watching = setInterval(() => {
     if (!k.$('#jmatches')) return clearInterval(watching);
     if (!ready || !player?.getCurrentTime) return;
-    const d = player.getDuration?.() || 0;
-    if (Math.abs(d - length) > 60 && !live?.live) { length = d; matches(); }
+    // Remember how long each finished video is, so no match is placed past its end.
+    const d = Math.round(player.getDuration?.() || 0);
+    if (d > 60 && !player.getVideoData?.().isLive && player.getVideoData?.().video_id === current && Math.abs(d - (lengths[current] || 0)) > 5) { lengths[current] = d; k.store.set('lengths', lengths); matches(); }
     // While a stream is live its length is the time since it began, which pins the video to the clock.
     if (current && player.getVideoData?.().isLive && player.getDuration() > 60) {
       const starts = k.store.get('starts', {});
@@ -283,7 +246,7 @@ function jumper(evArg, matchArg, k) {
     }
     const t = player.getCurrentTime();
     let now = -1;
-    spots.forEach((s, i) => { if (s && s.v === current && s.t + LEAD <= t + 1) now = i; });
+    spots.forEach((s, i) => { if (s && s.v === current && s.t + LEAD <= t + 1 && (now < 0 || s.t >= spots[now].t)) now = i; });
     k.$('#jmatches').querySelectorAll('.jrow.live').forEach((r) => r.classList.remove('live'));
     if (now >= 0 && player.getPlayerState?.() === 1) k.$('#j' + now)?.classList.add('live');
   }, 1000);
@@ -298,7 +261,13 @@ function jumper(evArg, matchArg, k) {
     if (b.id === 'jpp') return player.getPlayerState() === 1 ? player.pauseVideo() : player.playVideo();
     player.seekTo(Math.max(0, player.getCurrentTime() + +b.dataset.n), true);
   });
-  const step = (d) => { for (let i = (last ?? (d > 0 ? -1 : list.length)) + d; i >= 0 && i < list.length; i += d) if (spots[i] && wanted(list[i])) return play(i); say('No more synced matches that way.'); };
+  // Next and previous follow the video, which is not always the order of the list.
+  const step = (d) => {
+    const ids = playable(k, e), at = (i) => ids.indexOf(spots[i].v) * 1e6 + spots[i].t;
+    const order = list.map((m, i) => i).filter((i) => spots[i] && (i === last || wanted(list[i]))).sort((a, b) => at(a) - at(b));
+    const from = order.indexOf(last), to = from < 0 ? (d > 0 ? 0 : order.length - 1) : from + d;
+    if (order[to] != null) play(order[to]); else say('No more synced matches that way.');
+  };
   k.$('#jprev').addEventListener('click', () => step(-1));
   k.$('#jnext').addEventListener('click', () => step(1));
   k.$('#jsave').addEventListener('click', () => { if (last != null) mark(last); });
@@ -323,6 +292,7 @@ function jumper(evArg, matchArg, k) {
   k.$('#jmatches').addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.play != null) return play(+b.dataset.play);
+    if (b.dataset.unmark != null) return unmark(+b.dataset.unmark);
     if (b.dataset.mark != null) { last = +b.dataset.mark; offer(); mark(last); }
   });
 }
@@ -473,7 +443,7 @@ function info(id, k) {
   const long = { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' };
   const where = [x.v, x.a].filter(Boolean).join(', ');
   const rows = [
-    ['Date', e.start ? esc(fmtDate(e.start, long) + (x.e && x.e !== e.start ? ` to ${fmtDate(x.e, long)}` : '')) : 'To be announced'],
+    ['Date', e.start ? esc(k.lastDay(e) !== e.start ? `${fmtDate(e.start, long)} to ${fmtDate(k.lastDay(e), long)}` : fmtDate(e.start, long)) : 'To be announced'],
     x.v && ['Venue', esc(x.v)],
     x.a && ['Address', esc(x.a)],
     x.f && ['Entry fee', esc(x.f)],
@@ -493,5 +463,5 @@ function awards(id, k) {
   return `<div class="panel">${list.map((a) => `<div class="award"><b>${k.esc(a.title)}</b><span>${a.teams.map((t) => k.teamLink(t, { name: false })).join(' ')}</span></div>`).join('') || '<div class="empty">No team awards published.</div>'}</div>`;
 }
 
-window.scoutMore = { pages: { jumper, teams, insights, tools }, info, awards, player: () => (ready ? player : null) };
+window.scoutMore = { hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools }, info, awards, player: () => (ready ? player : null) };
 }

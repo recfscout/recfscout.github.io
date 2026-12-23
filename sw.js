@@ -1,6 +1,6 @@
 /* Keeps a copy of the app and the season data so it opens with slow or no wifi. */
-const CACHE = 'scout-v5';
-const SHELL = ['./', 'style.css', 'account.js', 'more.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'data.json'];
+const CACHE = 'scout-v6';
+const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'more.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'data.json'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
