@@ -14,6 +14,8 @@ const playable = (k, e) => [...new Set(linksOf(k, e).map(videoId).filter(Boolean
 // Videos of a single match, as opposed to a stream of the event.
 const clipsOf = (k, e) => k.D.info[e.id]?.c || [];
 const onlyClips = (k, e) => { const c = clipsOf(k, e), v = playable(k, e); return v.length > 0 && v.every((x) => c.includes(x)); };
+// Our own times cover every match on the event's videos, so one without a time was not filmed. A video the viewer added may show it.
+const allTimed = (k, e) => !!k.D.info[e.id]?.k?.length && !saved(k, e.sku).added.length;
 const schedule = (k, id) => (k.D.byEvent.get(id) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length));
 
 // Matches we have a time for that the official results leave out. Who played is not known, so they come without teams.
@@ -55,7 +57,7 @@ async function load(k, id, start, onError) {
 function anchorsOf(k, e, list, live) {
   const at = new Map(list.map((m, i) => [key(m), i]));
   const own = saved(k, e.sku).marks.map((a) => ({ v: a.v, t: a.t, by: 'own', i: a.k != null ? at.get(a.k) : list.findIndex((m) => ms(m) != null && Math.abs(ms(m) - a.m) < 1000) }));
-  const hand = (k.D.info[e.id]?.k || []).map(([v, name, t]) => ({ v, t, by: 'hand', i: list.findIndex((m) => k.matchName(m) === name) }));
+  const hand = (k.D.info[e.id]?.k || []).map(([v, name, t, late]) => ({ v, t, late: !!late, by: 'hand', i: list.findIndex((m) => k.matchName(m) === name) }));
   return [...fromResults(list, live, playable(k, e)), ...hand, ...own].filter((a) => a.i >= 0);
 }
 const hms = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
@@ -144,23 +146,26 @@ function jumper(evArg, matchArg, k) {
   };
   const matches = () => {
     const running = live?.live && Object.fromEntries(Object.entries(live.starts || {}).filter(([v]) => playable(k, e).includes(v) && !lengths[v]));
-    spots = placeAll(list, anchorsOf(k, e, list, live), { oneDay, ids: playable(k, e), lengths, clips: clipsOf(k, e), live: running || null });
+    spots = placeAll(list, anchorsOf(k, e, list, live), { oneDay, ids: playable(k, e), lengths, clips: clipsOf(k, e), sure: allTimed(k, e), live: running || null });
     const side = (ids, c) => `<span class="${c}">${ids.map((t) => teamLink(t, { name: false })).join(' ')}</span>`;
     let lastDay = '', html = '';
     list.forEach((m, i) => {
       if (!wanted(m)) return;
       const at = spots[i], d = day(m);
       if (d && d !== lastDay) { html += `<div class="jday">${esc(d)}</div>`; lastDay = d; }
+      const gone = !at && played(m) && allTimed(k, e), late = at?.late ? 'Video joins partway' : '';
       const score = !m.scored ? '' : !played(m) ? 'Not played' : `${m.rs}${m.bs != null ? '–' + m.bs : ''}`;
       const vs = m.blue.length ? ` <span class="muted small">vs</span> ${side(m.blue, 'blue')}` : '';
-      html += `<div class="jrow ${i === last ? 'on' : ''}" id="j${i}"><div><b class="mn">${esc(matchName(m))}</b> <span class="muted small">${[k.goodTime(m) ? esc(clock(m)) : '', score].filter(Boolean).join(' · ')}</span><div>${m.unlisted ? '<span class="muted small">Not in the official results</span>' : side(m.red, 'red') + vs}</div></div>
+      html += `<div class="jrow ${i === last ? 'on' : ''}" id="j${i}"><div><b class="mn">${esc(matchName(m))}</b> <span class="muted small">${[k.goodTime(m) ? esc(clock(m)) : '', score, late].filter(Boolean).join(' · ')}</span><div>${m.unlisted ? '<span class="muted small">Not in the official results</span>' : side(m.red, 'red') + vs}</div></div>
         <div class="acts">`;
       if (at && outside.has(at.v)) { html += `<a class="btn" target="_blank" rel="noopener noreferrer" href="${onYouTube(at.v, at.t)}" aria-label="Watch ${esc(matchName(m))} on YouTube">▶ ${hms(at.t)} ↗</a></div></div>`; return; }
-      html += `<button type="button" class="btn ${at && !at.exact ? 'guess' : ''}" data-play="${i}" ${at ? '' : 'disabled'} aria-label="Watch ${esc(matchName(m))}">▶ ${at ? (at.exact ? '' : '~') + hms(at.t) : ''}${at?.by === 'result' ? ' <small>⏱</small>' : ''}</button><button type="button" class="btn ghost" data-mark="${i}">${at?.exact ? 'Re-sync' : 'Sync'}</button>${at?.by === 'own' ? `<button type="button" class="icon" data-unmark="${i}" aria-label="Remove your sync for ${esc(matchName(m))}">✕</button>` : ''}</div></div>`;
+      if (gone) html += '<span class="muted small nofilm">Not filmed</span>';
+      else html += `<button type="button" class="btn ${at && !at.exact ? 'guess' : ''}" data-play="${i}" ${at ? '' : 'disabled'} aria-label="Watch ${esc(matchName(m))}">▶ ${at ? (at.exact ? '' : '~') + hms(at.t) : ''}${at?.by === 'result' ? ' <small>⏱</small>' : ''}</button><button type="button" class="btn ghost" data-mark="${i}">${at?.exact ? 'Re-sync' : 'Sync'}</button>${at?.by === 'own' ? `<button type="button" class="icon" data-unmark="${i}" aria-label="Remove your sync for ${esc(matchName(m))}">✕</button>` : ''}`;
+      html += '</div></div>';
     });
     k.$('#jmatches').innerHTML = html || '<p class="muted small">No matches found.</p>';
     const some = (f) => spots.some((s) => s && f(s));
-    k.$('#jkey').textContent = [some((s) => !s.exact) && '~ means the time is estimated from the matches around it.', some((s) => s.by === 'result') && '⏱ means it was timed from when the result came in.', list.some((m, i) => elim(m) && !spots[i]) && some((s) => s) && !onlyClips(k, e) && !list.some((m, i) => elim(m) && spots[i]) && 'Elims have no times yet. Sync one elim match to fill in the rest.'].filter(Boolean).join(' ');
+    k.$('#jkey').textContent = [some((s) => !s.exact) && '~ means the time is estimated from the matches around it.', some((s) => s.by === 'result') && '⏱ means it was timed from when the result came in.', list.some((m, i) => elim(m) && !spots[i]) && some((s) => s) && !allTimed(k, e) && !list.some((m, i) => elim(m) && spots[i]) && 'Elims have no times yet. Sync one elim match to fill in the rest.'].filter(Boolean).join(' ');
   };
   // A second sync far from the first is what makes the rest of the day line up.
   const farOne = () => {
@@ -232,7 +237,7 @@ function jumper(evArg, matchArg, k) {
   const teamwork = ['ENG', 'ADC', 'PRO'].includes(e.prog);
   const merge = (state) => {
     const have = new Map(list.map((m) => [key(m), m]));
-    const lastKey = last != null && key(list[last]);
+    const lastKey = last != null && key(list[last]), lastName = last != null && matchName(list[last]);
     let added = false;
     for (const [lid, r] of Object.entries(state.matches || {})) {
       let red = r.red.filter((t) => D.teams.has(t)), blue = r.blue.filter((t) => D.teams.has(t)), { bs } = r;
@@ -243,7 +248,12 @@ function jumper(evArg, matchArg, k) {
       else if (red.length || blue.length) { list.push({ ev: e.id, div: r.div, round: r.round, inst: r.inst, num: r.num, time: r.time && r.time.slice(0, 19), scored: r.scored, rs: r.rs, bs, red, blue, lid }); added = true; }
     }
     // New matches shift the rows, so find the one being watched again.
-    if (added) { list.sort(D.cmp); if (lastKey) last = list.findIndex((m) => key(m) === lastKey); }
+    if (added) {
+      // The results may now have matches that were missing from them.
+      const listed = new Set(list.filter((m) => !m.unlisted).map(matchName));
+      list = list.filter((m) => !m.unlisted || !listed.has(matchName(m))).sort(D.cmp);
+      if (lastKey) { last = list.findIndex((m) => key(m) === lastKey); if (last < 0) last = list.findIndex((m) => matchName(m) === lastName); }
+    }
   };
   let timer = null;
   const refresh = async () => {
@@ -567,5 +577,5 @@ function space(code, _, k) {
   view.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', () => { if (confirm(`Remove ${b.dataset.name}? Their notes stay, and the invite code changes.`)) run(b, () => A.spaceRemove(b.dataset.kick)); }));
 }
 
-window.scoutMore = { onlyClips: (id, k) => { const e = k.D.events.get(id); return !!e && onlyClips(k, e); }, hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools, space }, info, awards, player: () => (ready ? player : null) };
+window.scoutMore = { allTimed: (id, k) => { const e = k.D.events.get(id); return !!e && allTimed(k, e); }, onlyClips: (id, k) => { const e = k.D.events.get(id); return !!e && onlyClips(k, e); }, hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools, space }, info, awards, player: () => (ready ? player : null) };
 }

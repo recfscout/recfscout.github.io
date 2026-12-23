@@ -791,7 +791,7 @@ const chance = (p) => `<b class="${p >= 0.5 ? 'red' : 'blue'}">${p >= 0.5 ? 'Red
 function matchTable(ms, me) {
   const coop = ms.every(isCoop);
   const side = (ids) => ids.map((t) => teamChip(t, me)).join('');
-  const video = new Map([...new Set(ms.map((m) => m.ev))].map((id) => [id, hasVideo(id) && (window.scoutMore.onlyClips(id, kit) ? (m) => D.info[id].k.some((x) => x[1] === matchName(m)) : () => true)]));
+  const video = new Map([...new Set(ms.map((m) => m.ev))].map((id) => [id, hasVideo(id) && (window.scoutMore.allTimed(id, kit) ? (m) => D.info[id].k.some((x) => x[1] === matchName(m)) : () => true)]));
   const days = new Set(ms.filter(goodTime).map(dayOf));
   let day = '';
   const rows = ms.map((m) => {

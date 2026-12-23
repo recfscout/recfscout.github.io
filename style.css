@@ -343,6 +343,7 @@ a.pin{align-items:center;text-decoration:none}
 .tabs>*{flex:none}
 .jrow .red .tm{color:var(--red)}.jrow .blue .tm{color:var(--blue)}
 .jrow .icon{align-self:center}
+.jrow .nofilm{padding:0 6px}
 @media(max-width:600px){.mt td.sc .muted{white-space:normal;display:block;max-width:4.5em;margin:auto}}
 .ev time{white-space:normal;line-height:1.3}
 

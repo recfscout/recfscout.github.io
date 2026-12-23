@@ -92,12 +92,14 @@ function fromResults(list, live, ids) {
 }
 
 /* Returns, for each match, null or { v: video, t: where to jump to, exact, by }.
-   anchors: [{ i: index in list, v, t, by: 'own' | 'hand' | 'result' }]
+   anchors: [{ i: index in list, v, t, by: 'own' | 'hand' | 'result', late }]
+            late: the video joins this match after it began, so t says nothing about its start
    ids:     videos that can be played
    lengths: { video: seconds } where known
    clips:   videos of one match only, which say nothing about when the others were
+   sure:    the anchors are every match on video, so nothing is estimated
    live:    the videos still being streamed, as { video: startedAt } (matches not played yet get no time) */
-function place(list, anchors, { oneDay = true, ids = [], lengths = {}, clips = [], live = null, now = Date.now() } = {}) {
+function place(list, anchors, { oneDay = true, ids = [], lengths = {}, clips = [], sure = false, live = null, now = Date.now() } = {}) {
   const line = layout(list, oneDay), known = new Map();
   for (const a of anchors) {
     if (!ids.includes(a.v) || !line[a.i]) continue;
@@ -106,6 +108,7 @@ function place(list, anchors, { oneDay = true, ids = [], lengths = {}, clips = [
   }
   const groups = new Map(), edge = {};
   for (const a of known.values()) {
+    if (a.late) continue;
     const g = `${a.part}|${a.v}`;
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(a);
@@ -120,7 +123,9 @@ function place(list, anchors, { oneDay = true, ids = [], lengths = {}, clips = [
   const ran = (m, i) => played(m) || (!live && !entered.has(line[i].part));
   return list.map((m, i) => {
     const mine = known.get(i);
+    if (mine?.late) return { v: mine.v, t: mine.t, exact: true, by: mine.by, late: true };
     if (mine) return { v: mine.v, t: Math.max(0, mine.t - LEAD), exact: true, by: mine.by };
+    if (sure) return null;
     if (!ran(m, i) && !live) return null;
     const { part, x } = line[i], options = [];
     for (const v of ids) {
