@@ -466,3 +466,5 @@ a.pin{align-items:center;text-decoration:none}
   .sk th{padding:2px 5px}.sk td{padding:9px 5px}
   .sk th:first-child,.sk td:first-child{width:2.4em}.sk .n:not(:first-child){width:3.9em}.sksort.dr::before,.sksort.pr::before{display:none}
 }
+.rgpanel td{padding-block:11px}.rgpanel .hide-s:nth-child(3){width:28%}.rgfew{margin:12px 2px;line-height:1.9}.rgfew .tm{font-weight:600}
+@media(max-width:400px){.boards{display:flex}.boards a{flex:1;padding-inline:8px;text-align:center}}

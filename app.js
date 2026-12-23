@@ -814,7 +814,7 @@ function viewSkills(prog) {
   const top = page === 0 && !q && rows.length > 3 ? rows.slice(0, 3) : [];
   const list = rows.slice(page * 100 + top.length, page * 100 + 100);
   view.innerHTML = `
-    <div class="seg boards"><a href="#rankings">Ratings</a><a href="#skills" aria-current="page">Skills</a></div>
+    ${boards('skills')}
     <div class="head"><div><h1>World skills rankings</h1><div class="sub">Each team's best run at one event. Not an official RECF list.</div></div></div>
     <div class="chips">${grade.html}
       <select id="skRegion" aria-label="Region"><option value="">All regions</option>${regions.map((r) => `<option ${UI.skRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
@@ -982,6 +982,57 @@ const chartRO = new ResizeObserver((entries) => { for (const en of entries) if (
 function drawCharts() { charts.forEach((c) => chartRO.unobserve(c)); charts = [...view.querySelectorAll('[data-chart]')]; charts.forEach((c) => chartRO.observe(c)); }
 
 // ---- Rankings
+const boards = (on) => `<div class="seg boards">${[['rankings', 'Ratings'], ['skills', 'Skills'], ['regions', 'Regions']].map(([k, n]) => `<a href="#${k}" ${k === on ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</div>`;
+
+// How strong each region is, judged on its ten best teams so beginners don't drag a region down. Bigger
+// regions have more teams to pick ten from. Under ten rated teams there isn't enough to place it.
+const REGION_TOP = 10;
+function regionBoard(grade) {
+  const by = new Map();
+  for (const s of seasonStats().values()) {
+    const t = D.teams.get(s.id);
+    if (!t?.region || s.prog !== 'ACH' || (grade && t.grade !== grade) || !(s.games || s.skills)) continue;
+    let r = by.get(t.region); if (!r) by.set(t.region, (r = { region: t.region, teams: 0, rated: [], skills: [] }));
+    r.teams++; if (s.rating != null) r.rated.push(s); if (s.skills) r.skills.push(s.skills);
+  }
+  const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;
+  const rows = [...by.values()].map((r) => {
+    r.rated.sort((a, b) => b.rating - a.rating); r.skills.sort((a, b) => b - a);
+    const full = r.rated.length >= REGION_TOP;
+    return { region: r.region, teams: r.teams, rated: r.rated.length, best: r.rated[0], top: full ? mean(r.rated.slice(0, REGION_TOP).map((s) => s.rating)) : null,
+      all: full ? mean(r.rated.map((s) => s.rating)) : null, skills: r.skills.length >= REGION_TOP ? mean(r.skills.slice(0, REGION_TOP)) : null };
+  });
+  rows.sort((a, b) => (b.top ?? -99) - (a.top ?? -99) || b.rated - a.rated).forEach((r, i) => { r.n = r.top == null ? null : i + 1; });
+  return rows;
+}
+function viewRegions() {
+  setNav('rankings');
+  const grade = gradeSwitch([...seasonStats().values()].filter((s) => s.prog === 'ACH' && (s.games || s.skills)).map((s) => s.id));
+  const all = regionBoard(grade.on), rows = all.filter((r) => r.n), few = all.filter((r) => !r.n);
+  const key = UI.rgSort || 'top';
+  const max = rows[0]?.top || 1;
+  const link = (r) => `<a class="tm" href="#rankings" data-act="region" data-v="${esc(r.region)}">${esc(r.region)}</a>`;
+  const cols = [
+    { k: 'n', h: '#', n: 1, r: (r) => r.n },
+    { k: 'region', h: 'Region', r: (r) => `${link(r)}<span class="nm">Best: ${esc(D.teams.get(r.best.id).number)}, ${fmt1(r.best.rating)}</span>` },
+    { k: 'bar', h: '', hide: 1, r: (r) => `<span class="skbar" aria-hidden="true"><i style="width:${Math.max(0, (r.top / max) * 100)}%"></i></span>` },
+    { k: 'top', h: 'Top 10', n: 1, r: (r) => `<b class="num">${fmt1(r.top)}</b>`, v: (r) => r.top },
+    { k: 'all', h: 'All teams', n: 1, r: (r) => fmt1(r.all), v: (r) => r.all },
+    { k: 'skills', h: 'Skills', n: 1, hide: 1, r: (r) => (r.skills == null ? '–' : fmt0(r.skills)), v: (r) => r.skills },
+    { k: 'teams', h: 'Teams', n: 1, r: (r) => r.teams, v: (r) => r.teams },
+  ];
+  view.innerHTML = `
+    ${boards('regions')}
+    <div class="head"><div><h1>Toughest regions</h1><div class="sub">Average TrueSkill of each region's 10 best teams. Tap a region to see its teams.</div></div></div>
+    <details class="help"><summary>What do these numbers mean?</summary><dl>
+      <dt>Top 10</dt><dd>How strong the region's ten best teams are, on average. This sets the order.</dd>
+      <dt>All teams</dt><dd>The average for every rated team there. A high number means few easy matches.</dd>
+      <dt>Skills</dt><dd>Average best skills score of the region's ten best skills teams.</dd>
+      <dt>Close calls</dt><dd>Regions rarely play each other, so treat a small gap as a tie.</dd></dl></details>
+    ${grade.html ? `<div class="chips">${grade.html}</div>` : ''}
+    <div class="panel rgpanel">${rows.length ? table(cols, sortTable(rows, cols, key), key, 'rg') : '<div class="empty">No region has 10 rated teams yet.</div>'}</div>
+    ${few.length ? `<p class="muted small rgfew">Not placed, because fewer than 10 teams have a rating: ${few.sort((a, b) => a.region.localeCompare(b.region)).map((r) => `${link(r)} (${r.rated})`).join(', ')}.</p>` : ''}`;
+}
 function viewRankings(prog) {
   setNav('rankings');
   prog = 'ACH';
@@ -1006,7 +1057,7 @@ function viewRankings(prog) {
   const sorted = sortTable(rows, cols, key);
   const page = Math.min(UI.rkPage || 0, Math.max(0, Math.ceil(sorted.length / 100) - 1));
   view.innerHTML = `
-    <div class="seg boards"><a href="#rankings" aria-current="page">Ratings</a><a href="#skills">Skills</a></div>
+    ${boards('rankings')}
     <div class="head"><div><h1>${esc(PROG[prog])} rankings</h1><div class="sub">${coop ? 'Ranked by OPR: points a team adds per match.' : 'Ranked by TrueSkill, from match wins and losses.'}</div></div></div>
     ${HELP}
     <div class="chips">${grade.html}<select id="rkRegion" aria-label="Region"><option value="">All regions</option>${[...regions].sort().map((r) => `<option ${UI.rkRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select><input type="search" id="rkQ" placeholder="Filter teams" value="${esc(UI.rkQ || '')}" style="flex:1 1 200px"></div>
@@ -1140,6 +1191,7 @@ function route() {
   if (name === 'team') return viewTeam(+a);
   if (name === 'rankings') return viewRankings(a);
   if (name === 'skills') return viewSkills(a);
+  if (name === 'regions') return viewRegions();
   if (name === 'predict') return viewPredict(a ? +a : null);
   if (name === 'compare') return viewCompare(a ? +a : null);
   if (name === 'notes') return viewNotes();
@@ -1159,7 +1211,7 @@ async function copyText(text, msgEl) {
 
 document.addEventListener('click', (e) => {
   const th = e.target.closest('th[data-sort]');
-  if (th) { const tbl = th.closest('table').dataset.tbl; const k = th.dataset.sort; ({ et: () => (UI.etSort = k), es: () => (UI.esSort = k), fp: () => (UI.fpSort = k), rk: () => ((UI.rkSort = k), (UI.rkPage = 0)) })[tbl]?.(); saveUI(); return rerender(); }
+  if (th) { const tbl = th.closest('table').dataset.tbl; const k = th.dataset.sort; ({ et: () => (UI.etSort = k), es: () => (UI.esSort = k), rg: () => (UI.rgSort = k), fp: () => (UI.fpSort = k), rk: () => ((UI.rkSort = k), (UI.rkPage = 0)) })[tbl]?.(); saveUI(); return rerender(); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, team = b.dataset.team ? D.teams.get(+b.dataset.team) : null;
   if (act === 'hometab') { UI.homeTab = b.dataset.v; saveUI(); return rerender(); }
@@ -1168,6 +1220,7 @@ document.addEventListener('click', (e) => {
   if (act === 'evclear') { evShown = 40; evQ = evMonth = ''; UI.evType = UI.evRegion = UI.grade = ''; saveUI(); return rerender(); }
   if (act === 'evtab') { evShown = 40; evMonth = ''; UI.evTab = b.dataset.v; saveUI(); return rerender(); }
   if (act === 'evt') { location.hash = `event-${b.dataset.ev}-${b.dataset.v}`; return; }
+  if (act === 'region') { UI.rkRegion = b.dataset.v; UI.rkPage = 0; UI.rkQ = ''; UI.rkSort = 'rating'; return saveUI(); } // the link then opens Ratings
   if (act === 'sksort') { UI.skSort = b.dataset.v; UI.skPage = 0; saveUI(); rerender(); document.querySelector(`.sksort.${UI.skSort}`)?.focus({ preventScroll: true }); return; }
   if (act === 'skpage') { UI.skPage = +b.dataset.v; saveUI(); return rerender(); }
   if (act === 'grade') { evShown = 40; UI.grade = b.dataset.v; UI.rkPage = 0; UI.skPage = 0; UI.skRegion = ''; saveUI(); return rerender(); }
