@@ -193,13 +193,11 @@ function jumper(evArg, matchArg, k) {
   else if (first) load(k, first, null, broken);
   else { current = null; k.$('#player').innerHTML = '<div class="empty">No video yet.</div>'; }
   sources(); offer();
-  // On a wide screen the match list scrolls by itself: move only the list, so the video stays in view.
+  // On a wide screen the match list scrolls by itself: move only the list. On a phone the video comes first, so stay there.
   if (last != null) setTimeout(() => {
     const row = k.$('#j' + last), box = k.$('#jpanel');
-    if (!row) return;
-    if (box && box.scrollHeight > box.clientHeight + 4 && getComputedStyle(box).overflowY !== 'visible')
+    if (row && box && box.scrollHeight > box.clientHeight + 4)
       box.scrollTop += row.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientHeight / 2;
-    else row.scrollIntoView({ block: 'center' });
   }, 0);
 
   // Results and match times from the server, refreshed while the event is on.

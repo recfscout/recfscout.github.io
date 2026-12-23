@@ -1465,5 +1465,5 @@ if (navigator.serviceWorker) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
-load().then(() => { seasonStats(); route(); runQueue(); window.scoutAccount?.sync(); }).catch((err) => { view.innerHTML = `<div class="empty">Couldn't load season data: ${esc(err.message)}<br><button class="btn" type="button" onclick="location.reload()">Try again</button></div>`; });
+load().then(() => { seasonStats(); route(); try { sessionStorage.removeItem('scout.again'); } catch {} runQueue(); window.scoutAccount?.sync(); }).catch((err) => { view.innerHTML = `<div class="empty">Couldn't load season data: ${esc(err.message)}<br><button class="btn" type="button" onclick="location.reload()">Try again</button></div>`; });
 }

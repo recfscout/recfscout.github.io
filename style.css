@@ -401,6 +401,8 @@ a.pin{align-items:center;text-decoration:none}
 .jrow.live{background:color-mix(in srgb,var(--acc) 13%,transparent)}
 .jkeys{display:none;margin:8px 2px}
 .jlist{margin-top:14px}
+/* Lets the video stay pinned while the match list scrolls. */
+@media(max-width:999px){.jleft{display:contents}}
 @media(min-width:1000px){
   .jcols{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:16px;align-items:start}
   .jleft{position:sticky;top:74px}

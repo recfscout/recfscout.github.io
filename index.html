@@ -67,6 +67,14 @@
   </div>
 </main>
 <p class="site-note">Unofficial scouting app. Not affiliated with RECF.</p>
+<script>
+// If one of the app's files fails to arrive, load the page again once.
+addEventListener('error', (e) => {
+  if (e.target.tagName !== 'SCRIPT' || !navigator.onLine) return;
+  try { if (sessionStorage.getItem('scout.again')) return; sessionStorage.setItem('scout.again', '1'); } catch { return; }
+  setTimeout(() => location.reload(), 800);
+}, true);
+</script>
 <script src="account.js"></script>
 <script src="sync.js"></script>
 <script src="more.js"></script>
