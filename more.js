@@ -13,7 +13,7 @@ const linksOf = (k, e) => [...new Set([...(k.D.info[e.id]?.s || []), ...saved(k,
 const playable = (k, e) => [...new Set(linksOf(k, e).map(videoId).filter(Boolean))];
 const schedule = (k, id) => (k.D.byEvent.get(id) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length));
 
-let player = null, ready = false, current = null, turn = 0, watching = null;
+let player = null, ready = false, current = null, turn = 0, watching = null, onKey = null;
 function youtube() {
   return (youtube.p ||= new Promise((resolve, reject) => {
     if (window.YT?.Player) return resolve();
@@ -48,11 +48,11 @@ function anchorsOf(k, e, list, live) {
 const hms = (s) => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
 
 function picker(k) {
-  const { D, esc, tagP, fmtDate, place, view } = k;
+  const { D, esc, typeTag, place, view } = k;
   const today = new Date().toLocaleDateString('en-CA');
   const onNow = (e) => e.start <= today && k.lastDay(e) >= today && linksOf(k, e).length;
   const events = [...D.events.values()].filter((e) => e.start && (schedule(k, e.id).length || onNow(e))).sort((a, b) => (a.start > b.start ? -1 : 1));
-  const row = (e) => `<a class="ev" href="#jumper-${e.id}"><b>${esc(e.name)}</b><span class="meta">${tagP(e.prog)} <span>${esc(place(e))}</span>${playable(k, e).length ? `<span class="pill on">${D.info[e.id]?.k?.length ? 'Match times ready' : 'Has a stream'}</span>` : linksOf(k, e).length ? '<span class="pill">Opens on YouTube</span>' : ''}</span><time>${esc(k.fmtRange(e))}</time></a>`;
+  const row = (e) => `<a class="ev" href="#jumper-${e.id}"><b>${esc(e.name)}</b><span class="meta">${typeTag(e)} <span>${esc(place(e))}</span>${playable(k, e).length ? `<span class="pill on">${D.info[e.id]?.k?.length ? 'Match times ready' : 'Has a stream'}</span>` : linksOf(k, e).length ? '<span class="pill">Opens on YouTube</span>' : ''}</span><time>${esc(k.fmtRange(e))}</time></a>`;
   view.innerHTML = `
     <div class="head"><div><h1>Jumper</h1><div class="sub">Watch an event's livestream and skip straight to a match.</div></div></div>
     <input type="search" id="jq" class="wide" placeholder="Find an event by name or city" aria-label="Find an event">
@@ -77,21 +77,26 @@ function jumper(evArg, matchArg, k) {
   const oneDay = k.lastDay(e) === e.start;
   const day = (m) => (k.goodTime(m) ? new Date(ms(m)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '');
   const lengths = k.store.get('lengths', {});
+  // Pinned teams at this event get their own button.
+  const here0 = new Set(list.flatMap((m) => m.red.concat(m.blue)).map((t) => D.teams.get(t)?.number));
+  const mine = Object.values(k.store.get('notes', {})).filter((n) => n.star && here0.has(n.number)).map((n) => n.number).slice(0, 4);
   let q = '', kind = '', last = matchArg != null && list[+matchArg] ? +matchArg : null, spots = [];
   view.innerHTML = `
     <div class="head"><div><div class="sub" style="margin:0 0 8px"><a href="#jumper">All streams</a></div><h1>${esc(e.name)}</h1><div class="sub">${esc(k.fmtRange(e, { month: 'short', day: 'numeric', year: 'numeric' }))} · <a href="#event-${e.id}">Event page</a></div></div></div>
-    <div class="jstick">
+    <div class="jcols"><div class="jleft"><div class="jstick">
       <div class="player" id="player"></div>
       <div class="nudge" id="nudge"><button type="button" data-n="-60">−1m</button><button type="button" data-n="-30">−30s</button><button type="button" data-n="-10">−10s</button><button type="button" data-n="-5">−5s</button><button type="button" id="jpp" aria-label="Play or pause">⏯</button><button type="button" data-n="5">+5s</button><button type="button" data-n="10">+10s</button><button type="button" data-n="30">+30s</button><button type="button" data-n="60">+1m</button></div>
       <div class="nudge" style="margin-top:4px"><button type="button" id="jprev">◀ Previous match</button><button type="button" id="jnext">Next match ▶</button></div>
+      <div class="jnow" id="jnow" hidden></div>
     </div>
     <p id="jmsg" class="jmsg" role="status"></p>
     <div class="qrow" id="jsave" hidden><button type="button" class="btn" id="jsavebtn"></button></div>
-    <div class="panel" style="margin-top:14px"><h3>Matches</h3>
-      <div class="chips" id="jkind"><button type="button" class="chip" data-k="" aria-pressed="true">All</button><button type="button" class="chip" data-k="q">Quals</button><button type="button" class="chip" data-k="e">Elims</button></div>
-      <input type="text" id="jteam" class="wide" placeholder="Search: team number, Q12, R16…" aria-label="Search matches">
+    <p class="small muted jkeys">Keys: space plays or pauses, ← → skip 5 seconds, N and P change match.</p></div>
+    <div class="panel jlist" id="jpanel"><div class="jtools"><h3>Matches</h3>
+      <div class="chips" id="jkind"><button type="button" class="chip" data-k="" aria-pressed="true">All</button><button type="button" class="chip" data-k="q">Quals</button><button type="button" class="chip" data-k="e">Elims</button>${mine.map((n) => `<button type="button" class="chip gold" data-team="${esc(n)}" aria-pressed="false">★ ${esc(n)}</button>`).join('')}</div>
+      <input type="text" id="jteam" class="wide" placeholder="Search: team number, Q12, R16…" aria-label="Search matches"></div>
       <div id="jmatches"></div>
-      <p class="small muted" id="jkey" style="margin:10px 0 0"></p></div>
+      <p class="small muted" id="jkey" style="margin:10px 0 0"></p></div></div>
     <div id="jsources" style="margin-top:14px"></div>`;
   const say = (t) => { const el = k.$('#jmsg'); if (el) el.textContent = t; };
   const broken = () => say('YouTube would not play this video here. Use the link under Streams to open it on YouTube.');
@@ -127,7 +132,7 @@ function jumper(evArg, matchArg, k) {
       const score = !m.scored ? '' : !played(m) ? 'Not played' : `${m.rs}${m.bs != null ? '–' + m.bs : ''}`;
       const vs = m.blue.length ? ` <span class="muted small">vs</span> ${side(m.blue, 'blue')}` : '';
       html += `<div class="jrow ${i === last ? 'on' : ''}" id="j${i}"><div><b class="mn">${esc(matchName(m))}</b> <span class="muted small">${[k.goodTime(m) ? esc(clock(m)) : '', score].filter(Boolean).join(' · ')}</span><div>${side(m.red, 'red')}${vs}</div></div>
-        <div class="acts"><button type="button" class="btn" data-play="${i}" ${at ? '' : 'disabled'} aria-label="Watch ${esc(matchName(m))}">▶ ${at ? (at.exact ? '' : '~') + hms(at.t) : ''}${at?.by === 'result' ? ' <small>⏱</small>' : ''}</button><button type="button" class="btn ghost" data-mark="${i}">${at?.exact ? 'Re-sync' : 'Sync'}</button>${at?.by === 'own' ? `<button type="button" class="icon" data-unmark="${i}" aria-label="Remove your sync for ${esc(matchName(m))}">✕</button>` : ''}</div></div>`;
+        <div class="acts"><button type="button" class="btn ${at && !at.exact ? 'guess' : ''}" data-play="${i}" ${at ? '' : 'disabled'} aria-label="Watch ${esc(matchName(m))}">▶ ${at ? (at.exact ? '' : '~') + hms(at.t) : ''}${at?.by === 'result' ? ' <small>⏱</small>' : ''}</button><button type="button" class="btn ghost" data-mark="${i}">${at?.exact ? 'Re-sync' : 'Sync'}</button>${at?.by === 'own' ? `<button type="button" class="icon" data-unmark="${i}" aria-label="Remove your sync for ${esc(matchName(m))}">✕</button>` : ''}</div></div>`;
     });
     k.$('#jmatches').innerHTML = html || '<p class="muted small">No matches found.</p>';
     const some = (f) => spots.some((s) => s && f(s));
@@ -191,7 +196,7 @@ function jumper(evArg, matchArg, k) {
   if (last != null) setTimeout(() => k.$('#j' + last)?.scrollIntoView({ block: 'center' }), 0);
 
   // Results and match times from the server, refreshed while the event is on.
-  const here = () => k.$('#jmatches') && location.hash.startsWith('#jumper-' + e.id);
+  const here = () => k.$('#jmatches') && location.hash.split('-')[1] === String(e.id);
   const teamwork = ['ENG', 'ADC', 'PRO'].includes(e.prog);
   const merge = (state) => {
     const have = new Map(list.map((m) => [key(m), m]));
@@ -228,6 +233,15 @@ function jumper(evArg, matchArg, k) {
   };
   if (playable(k, e).length) refresh();
 
+  // The match on screen, and what comes next.
+  let shown = -1, nowText = '';
+  const showNow = (i, t) => {
+    const box = k.$('#jnow'), m = list[i], at = m && spots[i];
+    // A match lasts about two minutes; allow for scoring, and for estimates being early.
+    const text = !m || t - at.t > 420 ? '' : `<b>${esc(matchName(m))}</b> <span class="red">${m.red.map((x) => teamLink(x, { name: false })).join(' ')}</span>${m.blue.length ? ` <span class="muted small">vs</span> <span class="blue">${m.blue.map((x) => teamLink(x, { name: false })).join(' ')}</span>` : ''}${at.exact ? '' : ' <span class="muted small">about now</span>'}`;
+    if (text === nowText) return;
+    nowText = text; box.innerHTML = text; box.hidden = !text;
+  };
   // Highlight the match the video is showing.
   watching = setInterval(() => {
     if (!k.$('#jmatches')) return clearInterval(watching);
@@ -246,15 +260,26 @@ function jumper(evArg, matchArg, k) {
     }
     const t = player.getCurrentTime();
     let now = -1;
+    const on = player.getPlayerState?.();
     spots.forEach((s, i) => { if (s && s.v === current && s.t + LEAD <= t + 1 && (now < 0 || s.t >= spots[now].t)) now = i; });
     k.$('#jmatches').querySelectorAll('.jrow.live').forEach((r) => r.classList.remove('live'));
-    if (now >= 0 && player.getPlayerState?.() === 1) k.$('#j' + now)?.classList.add('live');
+    if (on === 1 || on === 2) showNow(now, t);
+    if (now >= 0 && on === 1) {
+      const r = k.$('#j' + now);
+      r?.classList.add('live');
+      // Keep the list on the match being shown, without moving the page.
+      const box = k.$('#jpanel');
+      if (r && now !== shown && box.scrollHeight > box.clientHeight + 4 && !box.matches(':hover')) box.scrollTo({ top: r.offsetTop - box.clientHeight / 2, behavior: 'smooth' });
+      shown = now;
+    }
   }, 1000);
 
-  k.$('#jteam').addEventListener('input', (ev) => { q = ev.target.value.trim(); matches(); });
+  const teamChips = () => k.$('#jkind').querySelectorAll('[data-team]').forEach((x) => x.setAttribute('aria-pressed', x.dataset.team === q));
+  k.$('#jteam').addEventListener('input', (ev) => { q = ev.target.value.trim(); teamChips(); matches(); });
   k.$('#jkind').addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
-    kind = b.dataset.k; k.$('#jkind').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b)); matches();
+    if (b.dataset.team) { q = q === b.dataset.team ? '' : b.dataset.team; k.$('#jteam').value = q; teamChips(); return matches(); }
+    kind = b.dataset.k; k.$('#jkind').querySelectorAll('[data-k]').forEach((x) => x.setAttribute('aria-pressed', x === b)); matches();
   });
   k.$('#nudge').addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b || !player || !ready) return;
@@ -268,6 +293,14 @@ function jumper(evArg, matchArg, k) {
     const from = order.indexOf(last), to = from < 0 ? (d > 0 ? 0 : order.length - 1) : from + d;
     if (order[to] != null) play(order[to]); else say('No more synced matches that way.');
   };
+  if (onKey) document.removeEventListener('keydown', onKey);
+  onKey = (ev) => {
+    if (!here()) return;
+    if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest('input, textarea, select, button, a')) return;
+    const f = { ' ': () => k.$('#jpp').click(), ArrowLeft: () => k.$('#nudge [data-n="-5"]').click(), ArrowRight: () => k.$('#nudge [data-n="5"]').click(), n: () => step(1), p: () => step(-1) }[ev.key.length === 1 ? ev.key.toLowerCase() : ev.key];
+    if (f) { ev.preventDefault(); f(); }
+  };
+  document.addEventListener('keydown', onKey);
   k.$('#jprev').addEventListener('click', () => step(-1));
   k.$('#jnext').addEventListener('click', () => step(1));
   k.$('#jsave').addEventListener('click', () => { if (last != null) mark(last); });
@@ -462,5 +495,45 @@ function awards(id, k) {
   return `<div class="panel">${list.map((a) => `<div class="award"><b>${k.esc(a.title)}</b><span>${a.teams.map((t) => k.teamLink(t, { name: false })).join(' ')}</span></div>`).join('') || '<div class="empty">No team awards published.</div>'}</div>`;
 }
 
-window.scoutMore = { hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools }, info, awards, player: () => (ready ? player : null) };
+// ------------------------------------------------------------------ team space
+function space(code, _, k) {
+  const A = window.scoutAccount, { esc, view, count, store } = k;
+  k.setNav('space');
+  if (code) { store.set('invite', code.slice(0, 20)); history.replaceState(history.state, '', '#space'); }
+  const invite = store.get('invite', ''), user = A?.user(), s = A?.space();
+  const shares = '<ul class="plain"><li>Notes and ratings, each with the name of who wrote it</li><li>Pinned teams and events</li><li>Alliance pick lists</li><li>Jumper times and streams you add</li></ul>';
+  const run = (btn, job) => { btn.disabled = true; k.$('#smsg').textContent = ''; job().then(() => { store.set('invite', ''); if (location.hash === '#space') k.rerender(); }, (err) => { btn.disabled = false; const m = k.$('#smsg'); if (m) m.textContent = err.message; }); };
+  if (!user) {
+    view.innerHTML = `<div class="head"><div><h1>Team space</h1><div class="sub">One shared set of scouting data for your whole team.</div></div></div>
+      <div class="panel acctbox">${invite ? '<p><b>You have an invite.</b> Sign in or create an account and you can join.</p>' : ''}<p>Everyone in the space shares:</p>${shares}<a class="btn" href="#account" style="text-decoration:none">Sign in to start</a></div>`;
+    return;
+  }
+  if (!s) {
+    // A new device doesn't know about the space until the first save finishes.
+    if (!A.spaceKnown()) { A.sync().then((ok) => { if (ok && location.hash === '#space') k.rerender(); }); }
+    view.innerHTML = `<div class="head"><div><h1>Team space</h1><div class="sub">One shared set of scouting data for your whole team.</div></div></div>
+      <div class="grid2"><form class="panel acctbox" id="sjoin"><h3>Join your team</h3><label>Invite code<input type="text" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(invite)}"></label><button class="btn" type="submit">Join</button></form>
+      <form class="panel acctbox" id="snew"><h3>Start a space</h3><label>Team or club name<input type="text" name="name" required maxlength="80" autocomplete="off"></label><button class="btn" type="submit">Create</button></form></div>
+      <p class="loss" id="smsg" role="alert"></p>
+      <div class="panel" style="max-width:640px"><h3>What gets shared</h3>${shares}<p class="muted small">This includes what you have already saved. Members see your username. You can leave at any time; notes you wrote stay with the team.</p></div>`;
+    k.$('#sjoin').addEventListener('submit', (e) => { e.preventDefault(); run(e.submitter || e.target.querySelector('button'), () => A.spaceJoin(e.target.code.value)); });
+    k.$('#snew').addEventListener('submit', (e) => { e.preventDefault(); run(e.submitter || e.target.querySelector('button'), () => A.spaceCreate(e.target.name.value)); });
+    return;
+  }
+  const nice = `${s.code.slice(0, 4)}-${s.code.slice(4)}`, link = `${location.origin}${location.pathname}#space-${s.code}`, st = A.state();
+  view.innerHTML = `<div class="head"><div><h1>${esc(s.name)}</h1><div class="sub">${st.error ? esc(st.error) : s.waiting ? `${count(s.waiting, 'change')} waiting to send` : st.at ? 'Everything is shared and up to date.' : 'Checking for changes…'}</div></div></div>
+    <div class="grid2"><div class="panel"><h3>Invite teammates</h3><p class="muted small">They sign in, open Team space and type this code, or open the link. Anyone with it can join and see your scouting, so only send it to your team.</p>
+      <div class="scode">${esc(nice)}</div><div class="qrow"><button class="btn" type="button" id="scopy">Copy invite link</button>${s.owner ? '<button class="btn ghost" type="button" id="scode">Make a new code</button>' : ''}</div><p class="saved small" id="scmsg"></p></div>
+    <div class="panel"><h3>${count(s.members.length, 'member')}</h3>${s.members.map((m) => `<div class="pin"><span><b>${esc(m.name)}</b>${m.id === s.me ? ' <span class="muted small">you</span>' : ''}${m.owner ? ' <span class="pill">Owner</span>' : ''}</span>${s.owner && m.id !== s.me ? `<button class="btn ghost" type="button" data-kick="${esc(m.id)}" data-name="${esc(m.name)}">Remove</button>` : ''}</div>`).join('')}</div></div>
+    <p class="loss" id="smsg" role="alert"></p>
+    <div class="panel" style="max-width:640px"><h3>What this space shares</h3>${shares}<p class="muted small">Teammates' changes appear within about 20 seconds while you're online. Without a connection, yours are kept and sent later. If two people change the same pin or pick list, the later change wins. <a href="#notes">See all notes</a></p>
+      <button class="btn ghost loss" type="button" id="sleave">Leave this space</button></div>`;
+  if (!st.at && !st.error) { A.sync(); const wait = setInterval(() => { const now = A.state(); if (location.hash !== '#space') clearInterval(wait); else if (now.at || now.error) { clearInterval(wait); k.rerender(); } }, 400); }
+  k.$('#scopy').addEventListener('click', () => k.copyText(link, k.$('#scmsg')));
+  k.$('#scode')?.addEventListener('click', (e) => { if (confirm('Make a new code? The old code and link stop working.')) run(e.target, () => A.spaceNewCode()); });
+  k.$('#sleave').addEventListener('click', (e) => { if (confirm(s.members.length === 1 ? 'You are the only member, so leaving deletes this space. You keep your own copy. Leave?' : 'Leave this space? Your notes stay with the team, and you stop seeing theirs.')) run(e.target, () => A.spaceLeave()); });
+  view.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', () => { if (confirm(`Remove ${b.dataset.name}? Their notes stay, and the invite code changes.`)) run(b, () => A.spaceRemove(b.dataset.kick)); }));
+}
+
+window.scoutMore = { hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools, space }, info, awards, player: () => (ready ? player : null) };
 }

@@ -1,8 +1,10 @@
 /* A match sheet, not a dashboard: flat surfaces, hairline rules, small corners, no gradients or glow.
    Geist throughout, condensed for numbers and team numbers. Colour means something:
-   red and blue are alliances, gold is a title, the program code carries its program colour. */
+   red and blue are alliances, gold is a title or a signature event, the accent blue is anything you can press,
+   and each kind of event keeps one colour (--sig, --champ, --qual ...) wherever it is listed. */
 :root{color-scheme:light dark;--bg:light-dark(#f6f7f8,#08090a);--card:light-dark(#ffffff,#141518);--soft:light-dark(#eef0f2,#1c1e22);--line:light-dark(#dfe2e6,#26282d);--ink:light-dark(#14161a,#f2f3f5);--mute:light-dark(#575c64,#a2a7b0);--faint:light-dark(#80858e,#70757e);--acc:light-dark(#0b6fb3,#6fc3f7);--gold:light-dark(#8a5d00,#e8b84a);--win:light-dark(#157038,#57c785);--loss:light-dark(#b3261e,#f2857c);--red:light-dark(#c62f35,#ff7b7f);--blue:light-dark(#1f62d0,#74a9ff);
   --ACH:light-dark(#1b5fc4,#7db4ff);--ENG:light-dark(#a94f0c,#f0a060);--ADC:light-dark(#0d735c,#55c9a8);--PRO:light-dark(#6a3fc0,#b9a0f5);--INS:light-dark(#a82866,#f092bd);
+  --qual:light-dark(#1b5fc4,#7db4ff);--sig:light-dark(#8a5d00,#f2bd4b);--champ:light-dark(#7a35b8,#c79bff);--league:light-dark(#0d735c,#4fd1a5);--skill:light-dark(#a82866,#ff8fc0);--remote:light-dark(#a94f0c,#ffa560);--casual:light-dark(#5a6270,#a9b2c0);
   --cond:"wght" 700}
 :root[data-theme=dark]{color-scheme:dark}
 :root[data-theme=light]{color-scheme:light}
@@ -94,13 +96,7 @@ body.home .navin .search{visibility:hidden}
 
 .net{padding:8px 16px;text-align:center;font-size:13px;background:var(--soft);border-bottom:1px solid var(--line)}
 .net button{margin-left:8px;cursor:pointer}
-.filters .morefilters{display:none}
 @media(max-width:760px){input,select,textarea{font-size:16px!important}}
-@media(max-width:600px){
-  .filters .morefilters{display:block;flex:1 1 40%}
-  .filters:not(.open) :is(#grade,#evType,#evRegion){display:none}
-  .filters.open .morefilters{display:none}
-}
 
 .site-note{text-align:center;color:var(--faint);font-size:12px;margin:24px 16px}
 
@@ -160,7 +156,7 @@ body.home .navin .search{visibility:hidden}
 .star{border:0;background:none;font-size:20px;cursor:pointer;color:var(--faint);padding:0 4px;line-height:1;vertical-align:2px}
 .star:hover{color:var(--ink)}
 .star[aria-pressed=true]{color:var(--gold)}
-input[type=search],input[type=text],select,textarea{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:7px 10px;font-size:16px}
+input[type=search],input[type=text],input[type=password],select,textarea{border:1px solid var(--line);background:var(--card);border-radius:4px;padding:7px 10px;font-size:16px}
 input:focus,select:focus,textarea:focus{outline:none;border-color:var(--acc)}
 textarea{width:100%;min-height:96px;resize:vertical;font-size:15px}
 
@@ -360,3 +356,80 @@ a.pin{align-items:center;text-decoration:none}
 .jrow .icon{align-self:center}
 @media(max-width:600px){.mt td.sc .muted{white-space:normal;display:block;max-width:4.5em;margin:auto}}
 .ev time{white-space:normal;line-height:1.3}
+
+/* colour: accent for what you press, one colour per kind of event */
+.btn{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#06131c)}
+.btn.ghost{color:var(--ink);background:none}
+.seg button[aria-pressed=true]{background:var(--acc);color:light-dark(#fff,#06131c)}
+.chip[aria-pressed=true]{color:var(--acc);border-color:var(--acc);background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.links a[aria-current=page]{color:var(--acc);background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.sheet>a[aria-current=page],.boards a[aria-current]{color:var(--acc)}
+.tabs [aria-selected=true]{border-bottom-color:var(--acc)}
+.chip small{color:var(--faint);font-variant-numeric:tabular-nums}
+.sig{--k:var(--sig)}.finals{--k:var(--champ)}.qual{--k:var(--qual)}.league{--k:var(--league)}.skill{--k:var(--skill)}.remote{--k:var(--remote)}.casual{--k:var(--casual)}
+.ty{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap;color:var(--k);background:color-mix(in srgb,var(--k) 15%,transparent)}
+.chip.dot::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--k);margin-right:7px}
+.chip.dot[aria-pressed=true]{color:var(--k);border-color:var(--k);background:color-mix(in srgb,var(--k) 13%,transparent)}
+.chip.gold{color:var(--gold)}
+.panel>.lead:nth-of-type(1)>i{color:var(--gold);font-weight:700}
+.panel>.lead:nth-of-type(2)>i{color:light-dark(#68707c,#c3cad4);font-weight:700}
+.panel>.lead:nth-of-type(3)>i{color:light-dark(#96551f,#d9935a);font-weight:700}
+
+/* events: one block per day, the date beside it */
+.evfind{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.evfind input{flex:1 1 260px;padding:10px 12px}
+.evfind select{flex:0 1 190px}
+.day{display:grid;grid-template-columns:62px minmax(0,1fr);gap:12px;margin-bottom:14px}
+.cal{position:sticky;top:calc(80px + env(safe-area-inset-top,0px));align-self:start;display:grid;justify-items:center;padding:8px 2px;border:1px solid var(--line);border-radius:14px;background:var(--card);line-height:1.15}
+.cal span{font-size:11.5px;font-weight:600;color:var(--mute)}
+.cal b{font-size:25px;font-variant-numeric:tabular-nums}
+.cal i{font-style:normal;font-size:12px;font-weight:600;color:var(--acc)}
+.now .cal{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 13%,var(--card))}
+.now .cal span{color:var(--acc)}
+.evts{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.evt{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 12px;align-items:center;padding:11px 14px;border-bottom:1px solid var(--line);box-shadow:inset 3px 0 0 var(--k,transparent);text-decoration:none}
+.evt:last-child{border-bottom:0}
+.evt:hover{background:var(--soft)}
+.evt>b{font-weight:600;font-size:15px;line-height:1.3}
+.evt .meta{grid-column:1;display:flex;flex-wrap:wrap;gap:3px 10px;align-items:center;color:var(--mute);font-size:12.5px}
+.evt .nt{grid-column:2;grid-row:1/span 2;text-align:center;font-size:11px;color:var(--mute)}
+.evt .nt b{display:block;font-size:17px;color:var(--ink);line-height:1.1;font-variant-numeric:tabular-nums}
+@media(max-width:760px){
+  .roll{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-inline:calc(-1*max(14px,env(safe-area-inset-left,0px)));padding-inline:14px}
+  .roll .chip{flex:none;min-height:36px}
+  .evfind select{flex:1 1 40%}
+  .day{grid-template-columns:50px minmax(0,1fr);gap:8px}
+  .cal{border-radius:12px;top:calc(76px + env(safe-area-inset-top,0px))}
+  .cal b{font-size:21px}.cal span{font-size:10.5px}
+  .evt{padding:10px 12px}
+}
+
+/* jumper: checked times are solid, estimates are outlined */
+.jrow .btn.guess{background:color-mix(in srgb,var(--acc) 13%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 45%,transparent)}
+.jnow{margin-top:8px;padding:8px 12px;border-radius:10px;background:color-mix(in srgb,var(--acc) 13%,var(--card))}
+.jnow .red .tm{color:var(--red)}.jnow .blue .tm{color:var(--blue)}
+.jrow.live{background:color-mix(in srgb,var(--acc) 13%,transparent)}
+.jkeys{display:none;margin:8px 2px}
+.jlist{margin-top:14px}
+@media(min-width:1000px){
+  .jcols{display:grid;grid-template-columns:minmax(0,1fr) 410px;gap:16px;align-items:start}
+  .jleft{position:sticky;top:74px}
+  .jstick{position:static;padding-top:0}
+  .jlist{position:relative;margin:0;max-height:calc(100vh - 92px);overflow:auto;padding-top:0}
+  .jtools{position:sticky;top:0;z-index:2;background:var(--card);padding-top:16px}
+  .jtools .wide{margin-bottom:4px}
+}
+@media(min-width:1000px) and (hover:hover){.jkeys{display:block}}
+
+/* team space */
+.spacelink{display:flex;justify-content:space-between;align-items:center;gap:12px;max-width:420px;margin-bottom:12px;text-decoration:none;border-color:color-mix(in srgb,var(--acc) 45%,var(--line))}
+.spacelink b,.spacelink .muted{display:block}
+.spacelink>span:last-child{font-size:22px;color:var(--acc)}
+.scode{font-size:30px;font-weight:700;letter-spacing:.08em;color:var(--acc);margin:6px 0 12px;font-variant-numeric:tabular-nums}
+.plain{margin:0 0 14px;padding-left:18px}.plain li{margin:3px 0}
+.tnotes{margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.tavg{display:flex;flex-wrap:wrap;gap:4px 14px;margin-bottom:8px;color:var(--mute)}.tavg b{color:var(--acc)}
+.tnote{padding:8px 0 8px 10px;margin-bottom:8px;box-shadow:inset 3px 0 0 var(--acc)}
+.tnote p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.rate button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:light-dark(#fff,#06131c)}
+.tagsel button[aria-pressed=true]{color:var(--acc);border-color:var(--acc);background:color-mix(in srgb,var(--acc) 13%,transparent)}
