@@ -544,7 +544,7 @@ function viewHome() {
   const eventRow = (e) => {
     const n = (D.regsE.get(e.id) || []).length;
     return `<div class="pin"><div><a class="pinname" href="#event-${e.id}">${esc(e.name)}</a>
-      <div class="muted small">${typeTag(e)} ${esc([e.start === TODAY ? 'Today' : fmtRange(e), place(e), n ? count(n, 'team') : ''].filter(Boolean).join(' · '))}</div></div>${pinBtn(e)}</div>`;
+      <div class="muted small">${typeTag(e)} ${streamTag(e, true)} ${esc([e.start === TODAY ? 'Today' : fmtRange(e), place(e), n ? count(n, 'team') : ''].filter(Boolean).join(' · '))}</div></div>${pinBtn(e)}</div>`;
   };
   const all = [...D.events.values()].filter((e) => !cancelled(e) && until(e) >= TODAY && (D.regsE.get(e.id) || []).length)
     .sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : D.regsE.get(b.id).length - D.regsE.get(a.id).length));
@@ -654,7 +654,7 @@ function viewEvents() {
   const row = (e) => {
     const n = (D.regsE.get(e.id) || []).length, end = lastDay(e);
     const more = end !== e.start && until(e) === end ? (e.start < dayOn(e) ? `since ${fmtDate(e.start)}` : `to ${fmtDate(end)}`) : '';
-    return `<a class="evt ${TYPE_KIND[eventType(e)] || ''}" href="#event-${e.id}"><b>${esc(e.name)}</b><span class="meta">${typeTag(e)}<span>${esc(place(e))}</span>${more ? `<span>${esc(more)}</span>` : ''}</span>${n ? `<span class="nt"><b>${n}</b> ${n === 1 ? 'team' : 'teams'}</span>` : ''}</a>`;
+    return `<a class="evt ${TYPE_KIND[eventType(e)] || ''}" href="#event-${e.id}"><b>${esc(e.name)}</b><span class="meta">${typeTag(e)}${streamTag(e)}<span>${esc(place(e))}</span>${more ? `<span>${esc(more)}</span>` : ''}</span>${n ? `<span class="nt"><b>${n}</b> ${n === 1 ? 'team' : 'teams'}</span>` : ''}</a>`;
   };
   const part = (d, o) => parseDay(d).toLocaleDateString(undefined, o);
   const near = (d) => (d === TODAY ? 'Today' : d === dayFrom(1) ? 'Tomorrow' : part(d, { weekday: 'short' }));
@@ -739,7 +739,7 @@ function viewEvent(id, tab) {
   const grade = gradeSwitch(regs);
   evGrade = grade.on;
   view.innerHTML = `
-    <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtRange(e, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${typeTag(e) || (e.qual ? `<span class="pill">${esc(e.qual)}</span>` : '')} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div></div>
+    <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtRange(e, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${typeTag(e) || (e.qual ? `<span class="pill">${esc(e.qual)}</span>` : '')} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''} ${streamTag(e, true)}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div></div>
     ${champs.map((c) => `<div class="champ">Champions${champs.length > 1 ? ' · division ' + c.div : ''} ${c.teams.length ? c.teams.map((t) => teamLink(t, { name: false })).join(' ') : '<span>not decided</span>'}<small>${esc(c.detail)}</small></div>`).join('')}
     ${watched()?.ev === id || onNow(e, champs) ? queueBox(id) : e.start > dayFrom(1) && !cancelled(e) ? '<p class="muted small">Queue alerts can be turned on here the day before the event.</p>' : ''}
     <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-act="evt" data-ev="${id}" data-v="${k}" aria-selected="${tab === k}">${esc(l)}</button>`).join('')}</div>
@@ -817,6 +817,7 @@ function matchTable(ms, me) {
 }
 
 // A play button only where there is a video to play.
+const streamTag = (e, link) => { if (!hasVideo(e.id)) return ''; const t = '<svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1v8l7-4z"/></svg>Livestream'; return link ? `<a class="str" href="#jumper-${e.id}">${t}</a>` : `<span class="str">${t}</span>`; };
 const hasVideo = (id) => window.scoutMore.hasVideo(id, kit);
 
 let matchQ = '';
