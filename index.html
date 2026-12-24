@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<a class="skip" href="#view" onclick="event.preventDefault();const v=document.getElementById('view');v.tabIndex=-1;v.focus()">Skip to content</a>
 <header class="nav">
   <div class="navin">
     <button class="ibtn" id="menubtn" type="button" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500h16M4 12h16M4 17.500h16"/></svg></button>
@@ -60,6 +61,7 @@
 </div>
 <div id="net" class="net" role="status" hidden></div>
 <div id="alert" class="alert" role="alert" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
 <main id="view" class="band">
   <div class="loading" id="loading">
     <h1>RECF Scout</h1>
@@ -70,7 +72,8 @@
 <script>
 // If one of the app's files fails to arrive, load the page again once.
 addEventListener('error', (e) => {
-  if (e.target.tagName !== 'SCRIPT' || !navigator.onLine) return;
+  // Only the app's own files: YouTube being blocked is no reason to start over.
+  if (e.target.tagName !== 'SCRIPT' || !e.target.src.startsWith(location.origin) || !navigator.onLine) return;
   try { if (sessionStorage.getItem('scout.again')) return; sessionStorage.setItem('scout.again', '1'); } catch { return; }
   setTimeout(() => location.reload(), 800);
 }, true);

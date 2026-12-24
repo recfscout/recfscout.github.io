@@ -124,7 +124,7 @@ function place(list, anchors, { oneDay = true, ids = [], lengths = {}, clips = [
   return list.map((m, i) => {
     const mine = known.get(i);
     if (mine?.late) return { v: mine.v, t: mine.t, exact: true, by: mine.by, late: true };
-    if (mine) return { v: mine.v, t: Math.max(0, mine.t - LEAD), exact: true, by: mine.by };
+    if (mine) return { v: mine.v, t: Math.max(0, mine.t - LEAD), exact: mine.by !== 'result', by: mine.by }; // a result only says roughly when its match began
     if (sure) return null;
     if (!ran(m, i) && !live) return null;
     const { part, x } = line[i], options = [];

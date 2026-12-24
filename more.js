@@ -5,30 +5,33 @@
 
 // ------------------------------------------------------------------ livestream jumper
 // sync.js works out where each match is; this page plays it and lets the viewer correct it.
-const videoId = (url) => /(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|embed\/|shorts\/))([\w-]{11})/.exec(url)?.[1] || null;
+const videoId = (url) => /^(?:https?:\/\/)?(?:[\w-]+\.)*(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:watch\?(?:[^#]*&)?v=|live\/|embed\/|shorts\/))([\w-]{11})(?![\w-])/i.exec(String(url).trim())?.[1] || null;
 const { key, ms, elim, played, layout, fromResults, place: placeAll } = window.scoutSync;
 const saved = (k, sku) => k.store.get('streams', {})[sku] || { added: [], marks: [] };
 const keep = (k, sku, v) => { const all = k.store.get('streams', {}); all[sku] = v; k.store.set('streams', all); };
-const linksOf = (k, e) => [...new Set([...(k.D.info[e.id]?.s || []), ...saved(k, e.sku).added])];
+// The same video can be written several ways, so links are compared by the video they lead to.
+const linksOf = (k, e) => { const seen = new Set(); return [...(k.D.info[e.id]?.s || []), ...saved(k, e.sku).added].filter((u) => { const x = videoId(u) || u; return !seen.has(x) && seen.add(x); }); };
 const playable = (k, e) => [...new Set(linksOf(k, e).map(videoId).filter(Boolean))];
 // Videos of a single match, as opposed to a stream of the event.
 const clipsOf = (k, e) => k.D.info[e.id]?.c || [];
 const onlyClips = (k, e) => { const c = clipsOf(k, e), v = playable(k, e); return v.length > 0 && v.every((x) => c.includes(x)); };
 // Our own times cover every match on the event's videos, so one without a time was not filmed. A video the viewer added may show it.
-const allTimed = (k, e) => !!k.D.info[e.id]?.k?.length && !saved(k, e.sku).added.length;
+const allTimed = (k, e) => { const x = k.D.info[e.id]; if (!x?.k?.length) return false; const ours = new Set([...(x.s || []).map(videoId), ...x.k.map((t) => t[0])]); return saved(k, e.sku).added.every((u) => ours.has(videoId(u))); };
 const schedule = (k, id) => (k.D.byEvent.get(id) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length));
 
 // Matches we have a time for that the official results leave out. Who played is not known, so they come without teams.
-const ROUNDS = { QF: 3, SF: 4, F: 5, R16: 6 };
+const ROUNDS = { Q: 2, QF: 3, SF: 4, F: 5, R16: 6 };
 function unlisted(k, e, list) {
   const have = new Set(list.map(k.matchName));
   return (k.D.info[e.id]?.k || []).map((x) => x[1]).filter((n) => !have.has(n)).flatMap((n) => {
-    const [, round, inst, num] = /^(R16|QF|SF|F) (\d+)-(\d+)$/.exec(n) || [];
+    const [, round, inst, num] = /^(R16|QF|SF|F) (\d+)-(\d+)$/.exec(n) || (/^Q\d+$/.test(n) ? [n, 'Q', 1, n.slice(1)] : []);
     return round ? [{ ev: e.id, div: 1, round: ROUNDS[round], inst: +inst, num: +num, time: null, scored: false, red: [], blue: [], unlisted: true }] : [];
   });
 }
 
-let player = null, ready = false, current = null, turn = 0, watching = null, onKey = null;
+// How an address names a match. Rows move when results come in, so their position won't do.
+const slug = (m) => key(m).replaceAll('|', '.');
+let player = null, ready = false, pending = null, current = null, turn = 0, watching = null, onKey = null;
 function youtube() {
   return (youtube.p ||= new Promise((resolve, reject) => {
     if (window.YT?.Player) return resolve();
@@ -41,7 +44,7 @@ function youtube() {
 }
 async function load(k, id, start, onError) {
   const mine = ++turn, box = k.$('#player');
-  ready = false; player = null; current = id;
+  ready = false; pending = null; player = null; current = id;
   if (!box) return;
   box.innerHTML = '<div id="yt"></div>';
   try { await youtube(); } catch { box.innerHTML = '<div class="empty">The video could not load. Check your connection.</div>'; return; }
@@ -49,7 +52,7 @@ async function load(k, id, start, onError) {
   player = new window.YT.Player('yt', {
     videoId: id, width: '100%', height: '100%',
     playerVars: { playsinline: 1, rel: 0, ...(start != null ? { start: Math.floor(start), autoplay: 1 } : {}) },
-    events: { onReady: () => { ready = true; }, onError: () => onError?.() },
+    events: { onReady: () => { if (mine !== turn) return; ready = true; if (pending != null) { player.seekTo(pending, true); player.playVideo(); pending = null; } }, onError: (x) => { if (mine === turn) onError?.(x?.data); } },
   });
 }
 
@@ -66,19 +69,21 @@ function picker(k) {
   const { D, esc, typeTag, place, view } = k;
   const today = new Date().toLocaleDateString('en-CA');
   const onNow = (e) => e.start <= today && k.lastDay(e) >= today && linksOf(k, e).length;
-  const events = [...D.events.values()].filter((e) => e.start && (schedule(k, e.id).length || onNow(e))).sort((a, b) => (a.start > b.start ? -1 : 1));
+  const events = [...D.events.values()].filter((e) => e.start && (schedule(k, e.id).length || D.info[e.id]?.k?.length || onNow(e))).sort((a, b) => (a.start > b.start ? -1 : 1));
   const row = (e) => `<a class="ev" href="#jumper-${e.id}"><b>${esc(e.name)}</b><span class="meta">${typeTag(e)} <span>${esc(place(e))}</span>${playable(k, e).length ? `<span class="pill on">${onlyClips(k, e) ? 'Match videos' : D.info[e.id]?.k?.length ? 'Match times ready' : 'Has a stream'}</span>` : linksOf(k, e).length ? '<span class="pill">Opens on YouTube</span>' : ''}</span><time>${esc(k.fmtRange(e))}</time></a>`;
   view.innerHTML = `
     <div class="head"><div><h1>Jumper</h1><div class="sub">Watch an event's livestream or match videos and skip straight to a match.</div></div></div>
-    <input type="search" id="jq" class="wide" placeholder="Find an event by name or city" aria-label="Find an event">
+    <input type="search" id="jq" class="wide" placeholder="Find an event, city or state" aria-label="Find an event">
     <div class="panel"><h3 id="jh"></h3><div class="list" id="jlist"></div></div>`;
+  let most = 40;
   const draw = () => {
     const q = k.$('#jq').value.trim().toLowerCase();
-    const list = q ? events.filter((e) => `${e.name} ${e.city}`.toLowerCase().includes(q)) : events.filter((e) => linksOf(k, e).length);
+    const list = q ? events.filter((e) => `${e.name} ${e.city} ${e.region}`.toLowerCase().includes(q)) : events.filter((e) => linksOf(k, e).length);
     k.$('#jh').textContent = q ? 'Matching events' : 'Events with video';
-    k.$('#jlist').innerHTML = list.slice(0, 40).map(row).join('') || '<div class="empty">No events with a match schedule match that.</div>';
+    k.$('#jlist').innerHTML = (list.slice(0, most).map(row).join('') + (list.length > most ? `<button type="button" class="btn ghost more" id="jmore">Show ${list.length - most} more</button>` : '')) || '<div class="empty">No events with a match schedule match that.</div>';
   };
-  k.$('#jq').addEventListener('input', draw);
+  k.$('#jlist').addEventListener('click', (x) => { if (x.target.id === 'jmore') { most += 60; draw(); } });
+  k.$('#jq').addEventListener('input', () => { most = 40; draw(); });
   draw();
 }
 
@@ -89,14 +94,17 @@ function jumper(evArg, matchArg, k) {
   const e = D.events.get(+evArg);
   if (!e) return picker(k);
   let list = schedule(k, e.id).map((m) => ({ ...m })), live = null;
-  list.push(...unlisted(k, e, list));
+  // Older links name a match by its place in the official schedule.
+  const old = /^\d+$/.test(matchArg || '') ? list[+matchArg] : null;
+  list = list.concat(unlisted(k, e, list)).sort(D.cmp);
+  const asked = list.findIndex((m) => (old ? m === old : slug(m) === matchArg));
   const oneDay = k.lastDay(e) === e.start;
   const day = (m) => (k.goodTime(m) ? new Date(ms(m)).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '');
   const lengths = k.store.get('lengths', {});
   // Pinned teams at this event get their own button.
   const here0 = new Set(list.flatMap((m) => m.red.concat(m.blue)).map((t) => D.teams.get(t)?.number));
   const mine = Object.values(k.store.get('notes', {})).filter((n) => n.star && here0.has(n.number)).map((n) => n.number).slice(0, 4);
-  let q = '', kind = '', last = matchArg != null && list[+matchArg] ? +matchArg : null, spots = [];
+  let q = '', kind = '', last = asked >= 0 ? asked : null, spots = [];
   view.innerHTML = `
     <div class="head"><div><div class="sub" style="margin:0 0 8px"><a href="#jumper">All streams</a></div><h1>${esc(e.name)}</h1><div class="sub">${esc(k.fmtRange(e, { month: 'short', day: 'numeric', year: 'numeric' }))} · <a href="#event-${e.id}">Event page</a></div></div></div>
     <div class="jcols"><div class="jleft"><div class="jstick">
@@ -120,7 +128,11 @@ function jumper(evArg, matchArg, k) {
   const onYouTube = (v, t) => `https://www.youtube.com/watch?v=${v}${t ? `&t=${Math.floor(t)}s` : ''}`;
   const show = (v, t) => {
     k.$('#nudge').style.display = outside.has(v) ? 'none' : '';
-    if (!outside.has(v)) return load(k, v, t, () => { outside.add(v); if (here()) { show(v, t); matches(); help(); } });
+    if (!outside.has(v)) return load(k, v, t, (code) => {
+      if (!here()) return;
+      if (code === 101 || code === 150 || code === 153 || code == null) { outside.add(v); show(v, t); matches(); return help(); }
+      say(code === 100 ? 'YouTube says this video was removed or made private.' : 'YouTube could not play this video. Try again in a moment.');
+    });
     turn++; ready = false; player = null; current = v;
     k.$('#player').innerHTML = `<div class="empty"><p>This video only plays on YouTube.</p><a class="btn" target="_blank" rel="noopener noreferrer" href="${onYouTube(v, t)}">${t != null && last != null && list[last] ? `Watch ${esc(matchName(list[last]))} on YouTube` : 'Open on YouTube'}</a></div>`;
   };
@@ -135,16 +147,20 @@ function jumper(evArg, matchArg, k) {
       <h3>Streams</h3>
       ${links.map(row).join('') || '<p class="muted small">This event has no stream listed. Paste a YouTube link below.</p>'}
       <p class="small muted" style="margin:10px 0 0">Not listed? <a href="https://www.youtube.com/results?search_query=${encodeURIComponent(e.name + " live")}&sp=EgJAAQ%253D%253D" target="_blank" rel="noopener noreferrer">Search YouTube for live streams of this event</a>, then paste the video link here.</p>
-      <form id="jadd" class="qrow"><input type="text" id="jurl" placeholder="Paste a YouTube video link" aria-label="YouTube video link"><button class="btn" type="submit">Add</button></form>
+      <form id="jadd" class="qrow"><input type="text" id="jurl" placeholder="Paste a YouTube video link" aria-label="YouTube video link"><button class="btn" type="submit">Add</button></form><p class="loss small" id="jadderr" role="alert"></p>
     </div>`;
   };
   const wanted = (m) => {
     const t = q.replace(/^#/, '').toLowerCase().replace(/\s/g, '');
     if ((kind === 'q' && elim(m)) || (kind === 'e' && !elim(m))) return false;
     if (!t) return true;
+    if (named) return matchName(m).toLowerCase().replace(/\s/g, '') === t; // Q1 means that match, not Q10 to Q19 as well
     return matchName(m).toLowerCase().replace(/\s/g, '').startsWith(t) || m.red.concat(m.blue).some((x) => D.teams.get(x)?.number.toLowerCase().startsWith(t));
   };
+  let named = false;
   const matches = () => {
+    const typed = q.replace(/^#/, '').toLowerCase().replace(/\s/g, '');
+    named = /^[a-z]/.test(typed) && list.some((m) => matchName(m).toLowerCase().replace(/\s/g, '') === typed);
     const running = live?.live && Object.fromEntries(Object.entries(live.starts || {}).filter(([v]) => playable(k, e).includes(v) && !lengths[v]));
     spots = placeAll(list, anchorsOf(k, e, list, live), { oneDay, ids: playable(k, e), lengths, clips: clipsOf(k, e), sure: allTimed(k, e), live: running || null });
     const side = (ids, c) => `<span class="${c}">${ids.map((t) => teamLink(t, { name: false })).join(' ')}</span>`;
@@ -165,7 +181,7 @@ function jumper(evArg, matchArg, k) {
     });
     k.$('#jmatches').innerHTML = html || '<p class="muted small">No matches found.</p>';
     const some = (f) => spots.some((s) => s && f(s));
-    k.$('#jkey').textContent = [some((s) => !s.exact) && '~ means the time is estimated from the matches around it.', some((s) => s.by === 'result') && '⏱ means it was timed from when the result came in.', list.some((m, i) => elim(m) && !spots[i]) && some((s) => s) && !allTimed(k, e) && !list.some((m, i) => elim(m) && spots[i]) && 'Elims have no times yet. Sync one elim match to fill in the rest.'].filter(Boolean).join(' ');
+    k.$('#jkey').textContent = [some((s) => s.by === 'guess') && '~ means the time is estimated from the matches around it.', some((s) => s.by === 'result') && '⏱ means it was worked out from when the result came in, so it can be a minute off.', list.some((m, i) => elim(m) && !spots[i]) && some((s) => s) && !allTimed(k, e) && !list.some((m, i) => elim(m) && spots[i]) && 'Elims have no times yet. Sync one elim match to fill in the rest.'].filter(Boolean).join(' ');
   };
   // A second sync far from the first is what makes the rest of the day line up.
   const farOne = () => {
@@ -189,17 +205,18 @@ function jumper(evArg, matchArg, k) {
       : 'To sync: find any match in the video, pause where it starts, then press Sync beside that match. The others follow.');
   const offer = () => {
     const box = k.$('#jsave'); if (!box) return;
-    box.hidden = last == null || !list[last] || outside.has(current);
+    box.hidden = last == null || !list[last] || !current || outside.has(current);
     if (!box.hidden) k.$('#jsavebtn').textContent = `Save this as the start of ${matchName(list[last])}`;
   };
   const mark = (i) => {
     if (outside.has(current)) return say('This video only plays on YouTube, so matches cannot be synced here.');
-    if (!player || !ready) return say('Wait for the video to load first.');
+    if (!current) return say('Add a YouTube video link first.');
+    if (!player || !ready || pending != null) return say('Wait for the video to load first.');
     const t = player.getCurrentTime();
     if (!t) return say('Play the video to the start of that match first.');
     const m = list[i], s = saved(k, e.sku);
     keep(k, e.sku, { ...s, marks: [...s.marks.filter((a) => !sameMark(a, m)), { v: current, k: key(m), m: ms(m), t }] });
-    matches(); say(`Saved: ${matchName(m)} starts at ${hms(t)}. The matches around it now follow.`);
+    matches(); say(`Saved: ${matchName(m)} starts at ${hms(t)}.${allTimed(k, e) ? '' : ' The matches around it now follow.'}`); offer();
   };
   const sameMark = (a, m) => (a.k != null ? a.k === key(m) : ms(m) != null && Math.abs(a.m - ms(m)) < 1000);
   const unmark = (i) => {
@@ -210,9 +227,10 @@ function jumper(evArg, matchArg, k) {
   const play = (i) => {
     const at = spots[i];
     if (!at) return;
-    last = i; history.replaceState(history.state, '', `#jumper-${e.id}-${i}`);
+    last = i; history.replaceState(history.state, '', `#jumper-${e.id}-${slug(list[i])}`);
     if (at.v !== current || !player) { show(at.v, at.t); sources(); }
     else if (ready) { player.seekTo(at.t, true); player.playVideo(); }
+    else pending = at.t; // still loading: go there as soon as it can
     k.$('#jmatches').querySelectorAll('.jrow.on').forEach((r) => r.classList.remove('on'));
     k.$('#j' + i)?.classList.add('on'); offer();
     if (saved(k, e.sku).marks.length === 1) help();
@@ -223,7 +241,7 @@ function jumper(evArg, matchArg, k) {
   const first = playable(k, e)[0], at = last != null && spots[last];
   if (at) show(at.v, at.t);
   else if (first) show(first, null);
-  else { current = null; k.$('#player').innerHTML = '<div class="empty">No video yet.</div>'; }
+  else { turn++; current = null; player = null; ready = false; k.$('#player').innerHTML = '<div class="empty">No video yet.</div>'; }
   sources(); offer();
   // On a wide screen the match list scrolls by itself: move only the list. On a phone the video comes first, so stay there.
   if (last != null) setTimeout(() => {
@@ -311,7 +329,7 @@ function jumper(evArg, matchArg, k) {
       r?.classList.add('live');
       // Keep the list on the match being shown, without moving the page.
       const box = k.$('#jpanel');
-      if (r && now !== shown && box.scrollHeight > box.clientHeight + 4 && !box.matches(':hover')) box.scrollTo({ top: r.offsetTop - box.clientHeight / 2, behavior: 'smooth' });
+      if (r && now !== shown && box.scrollHeight > box.clientHeight + 4 && !box.matches(':hover')) box.scrollTo({ top: r.offsetTop - box.clientHeight / 2, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
       shown = now;
     }
   }, 1000);
@@ -323,8 +341,12 @@ function jumper(evArg, matchArg, k) {
     if (b.dataset.team) { q = q === b.dataset.team ? '' : b.dataset.team; k.$('#jteam').value = q; teamChips(); return matches(); }
     kind = b.dataset.k; k.$('#jkind').querySelectorAll('[data-k]').forEach((x) => x.setAttribute('aria-pressed', x === b)); matches();
   });
+  // After a mouse press the button lets go of the keyboard, so space, arrows, N and P reach the video.
+  const letGo = (ev, b) => { if (ev.detail) b.blur(); };
   k.$('#nudge').addEventListener('click', (ev) => {
-    const b = ev.target.closest('button'); if (!b || !player || !ready) return;
+    const b = ev.target.closest('button'); if (!b) return;
+    letGo(ev, b);
+    if (!player || !ready) return;
     if (b.id === 'jpp') return player.getPlayerState() === 1 ? player.pauseVideo() : player.playVideo();
     player.seekTo(Math.max(0, player.getCurrentTime() + +b.dataset.n), true);
   });
@@ -343,59 +365,62 @@ function jumper(evArg, matchArg, k) {
     if (f) { ev.preventDefault(); f(); }
   };
   document.addEventListener('keydown', onKey);
-  k.$('#jprev').addEventListener('click', () => step(-1));
-  k.$('#jnext').addEventListener('click', () => step(1));
+  k.$('#jprev').addEventListener('click', (ev) => { letGo(ev, ev.currentTarget); step(-1); });
+  k.$('#jnext').addEventListener('click', (ev) => { letGo(ev, ev.currentTarget); step(1); });
   k.$('#jsave').addEventListener('click', () => { if (last != null) mark(last); });
   k.$('#jsources').addEventListener('submit', (ev) => {
     ev.preventDefault();
     const url = k.$('#jurl').value.trim(), v = videoId(url);
-    if (!v) return say('That is not a YouTube video link. Open the video itself and copy its address.');
+    if (!v) { k.$('#jadderr').textContent = 'That is not a YouTube video link. Open the video itself and copy its address.'; return; }
+    if (playable(k, e).includes(v)) { show(v, null); sources(); offer(); k.$('#jadderr').textContent = 'That video is already here, so it was opened.'; return; }
     const s = saved(k, e.sku);
     keep(k, e.sku, { ...s, added: [...new Set([...s.added, `https://www.youtube.com/watch?v=${v}`])] });
-    show(v, null); sources(); matches(); help();
+    show(v, null); sources(); matches(); help(); offer();
   });
   k.$('#jsources').addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
     if (b.dataset.v) { show(b.dataset.v, null); sources(); }
     if (b.dataset.drop) {
-      const s = saved(k, e.sku), v = videoId(b.dataset.drop);
+      const s = saved(k, e.sku), v = videoId(b.dataset.drop), lost = s.marks.filter((a) => a.v === v).length;
       keep(k, e.sku, { added: s.added.filter((u) => u !== b.dataset.drop), marks: s.marks.filter((a) => a.v !== v) });
       if (v === current) { turn++; current = null; player = null; k.$('#player').innerHTML = '<div class="empty">No video selected.</div>'; }
-      sources(); matches(); help();
+      sources(); matches(); help(); offer();
+      k.toast(lost ? `Video removed, with ${k.count(lost, 'synced match', 'synced matches')}.` : 'Video removed.', () => { keep(k, e.sku, s); if (here()) k.rerender(); });
     }
   });
   k.$('#jmatches').addEventListener('click', (ev) => {
     const b = ev.target.closest('button'); if (!b) return;
-    if (b.dataset.play != null) return play(+b.dataset.play);
+    if (b.dataset.play != null) { letGo(ev, b); return play(+b.dataset.play); }
     if (b.dataset.unmark != null) return unmark(+b.dataset.unmark);
     if (b.dataset.mark != null) { last = +b.dataset.mark; offer(); mark(last); }
   });
 }
 
 // ------------------------------------------------------------------ team directory
-let tf = { grade: '', region: '', q: '', n: 60 };
+let tf = { region: '', q: '', n: 60 }, byNumber = null;
 function teams(a, b, k) {
   const { D, esc, view, tagP, place, stat } = k;
   k.setNav('teams');
-  const all = [...D.teams.values()].sort((x, y) => x.number.localeCompare(y.number, undefined, { numeric: true }));
+  const order = new Intl.Collator(undefined, { numeric: true });
+  const all = (byNumber ||= [...D.teams.values()].sort((x, y) => order.compare(x.number, y.number)));
   const regions = [...new Set(all.map((t) => t.region).filter(Boolean))].sort();
   const grades = [...new Set(all.map((t) => t.grade).filter(Boolean))].sort();
   const pick = (id, label, any, options, on) => `<select id="${id}" aria-label="${label}"><option value="">${any}</option>${options.map(([v, l]) => `<option value="${esc(v)}" ${on === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   view.innerHTML = `
     <div class="head"><div><h1>Teams</h1><div class="sub" id="tcount"></div></div></div>
     <input type="search" id="tq" class="wide" placeholder="Number, name or school" value="${esc(tf.q)}" aria-label="Search teams">
-    <div class="filters open">${pick('tgrade', 'Grade level', 'All grades', grades.map((g) => [g, g]), tf.grade)}${pick('tregion', 'Region', 'All regions', regions.map((r) => [r, r]), tf.region)}</div>
+    <div class="filters open">${pick('tgrade', 'Grade level', 'All grades', grades.map((g) => [g, g]), k.grade)}${pick('tregion', 'Region', 'All regions', regions.map((r) => [r, r]), tf.region)}</div>
     <div class="panel"><div id="tlist"></div></div>`;
   const draw = () => {
-    const q = tf.q.trim().toLowerCase();
-    const rows = all.filter((t) => (!tf.grade || t.grade === tf.grade) && (!tf.region || t.region === tf.region) && (!q || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q)));
-    k.$('#tcount').textContent = `${rows.length.toLocaleString()} teams`;
+    const q = tf.q.trim().toLowerCase(), tight = q.replace(/[\s-]/g, ''), grade = grades.includes(k.grade) ? k.grade : '';
+    const rows = all.filter((t) => (!grade || t.grade === grade) && (!tf.region || t.region === tf.region) && (!q || t.number.toLowerCase().startsWith(tight) || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q)));
+    k.$('#tcount').textContent = `${rows.length.toLocaleString()} ${rows.length === 1 ? 'team' : 'teams'}`;
     k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${t.id}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span><em>Skills<i>${s.skills || '–'}</i></em></a>`; }).join('') || '<div class="empty">No teams match.</div>')
       + (rows.length > tf.n ? '<button type="button" class="btn ghost more" id="tmore">Show more</button>' : '');
     k.$('#tmore')?.addEventListener('click', () => { tf.n += 60; draw(); });
   };
   const bind = (id, key, ev = 'change') => k.$('#' + id).addEventListener(ev, (x) => { tf = { ...tf, [key]: x.target.value, n: 60 }; draw(); });
-  bind('tq', 'q', 'input'); bind('tgrade', 'grade'); bind('tregion', 'region');
+  bind('tq', 'q', 'input'); k.$('#tgrade').addEventListener('change', (x) => { k.grade = x.target.value; tf.n = 60; draw(); }); bind('tregion', 'region');
   draw();
 }
 
@@ -407,7 +432,7 @@ function insights(a, b, k) {
   const prog = PROG[a] ? a : insProg; insProg = prog;
   const inProg = [...D.events.values()].filter((e) => e.prog === prog);
   const ids = new Set(inProg.map((e) => e.id));
-  const matches = D.matches.filter((m) => m.scored && ids.has(m.ev));
+  const matches = D.matches.filter((m) => m.scored && m.round !== 1 && (m.rs || m.bs) && ids.has(m.ev));
   const rated = [...seasonStats().values()].filter((s) => s.prog === prog && s.rank).sort((x, y) => x.rank - y.rank);
   const bars = (rows) => { const top = Math.max(1, ...rows.map((r) => r[1])); return rows.map(([l, v]) => `<div class="barrow"><span class="small">${esc(l)}</span><div class="track"><i style="width:${(v / top) * 100}%"></i></div><span class="small muted">${v.toLocaleString()}</span></div>`).join('') || '<p class="muted small">Nothing to show yet.</p>'; };
   const byMonth = new Map();
@@ -542,7 +567,9 @@ function space(code, _, k) {
   const A = window.scoutAccount, { esc, view, count, store } = k;
   k.setNav('space');
   if (code) { store.set('invite', code.slice(0, 20)); history.replaceState(history.state, '', '#space'); }
-  const invite = store.get('invite', ''), user = A?.user(), s = A?.space();
+  const user = A?.user(), s = A?.space(), bare = (x) => String(x || '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+  if (s && bare(store.get('invite', '')) === bare(s.code)) store.set('invite', '');
+  const invite = String(store.get('invite', '') || '');
   const shares = '<ul class="plain"><li>Notes and ratings, each with the name of who wrote it</li><li>Pinned teams and events</li><li>Alliance pick lists</li><li>Jumper times and streams you add</li></ul>';
   const run = (btn, job) => { btn.disabled = true; k.$('#smsg').textContent = ''; job().then(() => { store.set('invite', ''); if (location.hash === '#space') k.rerender(); }, (err) => { btn.disabled = false; const m = k.$('#smsg'); if (m) m.textContent = err.message; }); };
   if (!user) {
@@ -552,7 +579,7 @@ function space(code, _, k) {
   }
   if (!s) {
     // A new device doesn't know about the space until the first save finishes.
-    if (!A.spaceKnown()) { A.sync().then((ok) => { if (ok && location.hash === '#space') k.rerender(); }); }
+    if (!A.spaceKnown()) { A.sync().then((ok) => { if (ok && location.hash === '#space' && !k.busy()) k.rerender(); }); }
     view.innerHTML = `<div class="head"><div><h1>Team space</h1><div class="sub">One shared set of scouting data for your whole team.</div></div></div>
       <div class="grid2"><form class="panel acctbox" id="sjoin"><h3>Join your team</h3><label>Invite code<input type="text" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(invite)}"></label><button class="btn" type="submit">Join</button></form>
       <form class="panel acctbox" id="snew"><h3>Start a space</h3><label>Team or club name<input type="text" name="name" required maxlength="80" autocomplete="off"></label><button class="btn" type="submit">Create</button></form></div>
@@ -564,6 +591,7 @@ function space(code, _, k) {
   }
   const nice = `${s.code.slice(0, 4)}-${s.code.slice(4)}`, link = `${location.origin}${location.pathname}#space-${s.code}`, st = A.state();
   view.innerHTML = `<div class="head"><div><h1>${esc(s.name)}</h1><div class="sub">${st.error ? esc(st.error) : s.waiting ? `${count(s.waiting, 'change')} waiting to send` : st.at ? 'Everything is shared and up to date.' : 'Checking for changes…'}</div></div></div>
+    ${invite ? '<p class="panel">You opened an invite to a different space. You can be in one at a time, so leave this one first, then join with the link or code.</p>' : ''}
     <div class="grid2"><div class="panel"><h3>Invite teammates</h3><p class="muted small">They sign in, open Team space and type this code, or open the link. Anyone with it can join and see your scouting, so only send it to your team.</p>
       <div class="scode">${esc(nice)}</div><div class="qrow"><button class="btn" type="button" id="scopy">Copy invite link</button>${s.owner ? '<button class="btn ghost" type="button" id="scode">Make a new code</button>' : ''}</div><p class="saved small" id="scmsg"></p></div>
     <div class="panel"><h3>${count(s.members.length, 'member')}</h3>${s.members.map((m) => { const p = A.person(m.id), t = k.D.teamKey.get(p.team); return `<div class="pin mate">${k.avatar(p, m.name)}<span><b>${esc(p.name || m.name)}</b>${m.id === s.me ? ' <span class="muted small">you</span>' : ''}${m.owner ? ' <span class="pill">Owner</span>' : ''}${t ? `<span class="nm">${k.teamLink(t.id, { name: false })} ${esc(t.name || '')}</span>` : ''}</span>${s.owner && m.id !== s.me ? `<button class="btn ghost" type="button" data-kick="${esc(m.id)}" data-name="${esc(p.name || m.name)}">Remove</button>` : ''}</div>`; }).join('')}</div></div>
@@ -577,5 +605,14 @@ function space(code, _, k) {
   view.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', () => { if (confirm(`Remove ${b.dataset.name}? Their notes stay, and the invite code changes.`)) run(b, () => A.spaceRemove(b.dataset.kick)); }));
 }
 
-window.scoutMore = { allTimed: (id, k) => { const e = k.D.events.get(id); return !!e && allTimed(k, e); }, onlyClips: (id, k) => { const e = k.D.events.get(id); return !!e && onlyClips(k, e); }, hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools, space }, info, awards, player: () => (ready ? player : null) };
+// Which matches of an event the Jumper has a time for, as a test to run on a match.
+function timed(id, k) {
+  const e = k.D.events.get(id); if (!e || !playable(k, e).length) return () => false;
+  if (allTimed(k, e)) { const names = new Set(k.D.info[id].k.map((x) => x[1])); return (m) => names.has(k.matchName(m)); }
+  const list = schedule(k, id), at = placeAll(list, anchorsOf(k, e, list, null), { oneDay: k.lastDay(e) === e.start, ids: playable(k, e), lengths: k.store.get('lengths', {}), clips: clipsOf(k, e), sure: false, live: null });
+  const have = new Set(list.filter((m, i) => at[i]).map(key));
+  return (m) => have.has(key(m));
+}
+
+window.scoutMore = { slug, timed, allTimed: (id, k) => { const e = k.D.events.get(id); return !!e && allTimed(k, e); }, onlyClips: (id, k) => { const e = k.D.events.get(id); return !!e && onlyClips(k, e); }, hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools, space }, info, awards, player: () => (ready ? player : null) };
 }

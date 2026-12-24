@@ -3,7 +3,7 @@
    dates) is Geist Mono. Colour means something:
    red and blue are alliances, gold is a title or a signature event, the accent blue is anything you can press,
    and each kind of event keeps one colour (--sig, --champ, --qual ...) wherever it is listed. */
-:root{color-scheme:light dark;--bg:light-dark(#f2f4f7,#07080a);--card:light-dark(#ffffff,#121418);--soft:light-dark(#e9edf2,#1c2027);--line:light-dark(#e0e4ea,#23272e);--ink:light-dark(#14161a,#f2f3f5);--mute:light-dark(#575c64,#a2a7b0);--faint:light-dark(#80858e,#70757e);--acc:light-dark(#0868b0,#45bdff);--gold:light-dark(#8a5d00,#e8b84a);--win:light-dark(#157038,#57c785);--loss:light-dark(#b3261e,#f2857c);--red:light-dark(#c62f35,#ff7b7f);--blue:light-dark(#1f62d0,#74a9ff);
+:root{color-scheme:light dark;--bg:light-dark(#f2f4f7,#07080a);--card:light-dark(#ffffff,#121418);--soft:light-dark(#e9edf2,#1c2027);--line:light-dark(#e0e4ea,#23272e);--ink:light-dark(#14161a,#f2f3f5);--mute:light-dark(#575c64,#a2a7b0);--faint:light-dark(#646971,#868c96);--acc:light-dark(#0868b0,#45bdff);--gold:light-dark(#8a5d00,#e8b84a);--win:light-dark(#157038,#57c785);--loss:light-dark(#b3261e,#f2857c);--red:light-dark(#c62f35,#ff7b7f);--blue:light-dark(#1f62d0,#74a9ff);
   --ACH:light-dark(#1b5fc4,#7db4ff);--ENG:light-dark(#a94f0c,#f0a060);--ADC:light-dark(#0d735c,#55c9a8);--PRO:light-dark(#6a3fc0,#b9a0f5);--INS:light-dark(#a82866,#f092bd);
   --qual:light-dark(#1b5fc4,#7db4ff);--sig:light-dark(#8a5d00,#f2bd4b);--champ:light-dark(#7a35b8,#c79bff);--league:light-dark(#0d735c,#4fd1a5);--skill:light-dark(#a82866,#ff8fc0);--remote:light-dark(#a94f0c,#ffa560);--casual:light-dark(#5a6270,#a9b2c0);
   --num:"Geist Mono",ui-monospace,Menlo,Consolas,monospace}
@@ -159,7 +159,8 @@ table{width:100%;border-collapse:collapse;font-size:13.5px}
 th{text-align:left;font-weight:600;font-size:12px;color:var(--faint);padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 th[data-sort]{cursor:pointer;user-select:none}
 th[data-sort]:hover,th.on{color:var(--ink)}
-th.on::after{content:" ↓"}
+th.on::after{content:" ↓"}th.on.up::after{content:" ↑"}
+.thb{border:0;background:none;padding:6px 0;margin:-6px 0;font-weight:inherit;color:inherit;cursor:pointer}
 td{padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
 tbody tr:hover td{background-color:var(--soft)}
 tr:last-child td{border-bottom:0}
@@ -167,6 +168,12 @@ td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .tm{font-weight:700;font-family:var(--num);letter-spacing:-.03em;white-space:nowrap;text-decoration:none;color:var(--acc)}
 .tm:hover,.tl:hover .tm,.tl:hover .nm{text-decoration:underline}
 .tl{color:inherit;text-decoration:none}
+.tm.fav::after,.tl.fav .tm::after{content:"★";color:var(--gold);font-size:.85em;margin-left:4px;display:inline-block}
+.nw{white-space:nowrap}.wrapany{overflow-wrap:anywhere}
+h1[tabindex],main[tabindex]{outline:none}
+.skip{position:absolute;left:12px;top:-60px;z-index:50;padding:10px 14px;border-radius:10px;background:var(--acc);color:light-dark(#fff,#06131c);font-weight:700}.skip:focus{top:12px}
+.toast{position:fixed;z-index:35;left:12px;right:12px;bottom:calc(20px + env(safe-area-inset-bottom,0px));width:fit-content;max-width:min(520px,calc(100% - 24px));margin:0 auto;display:flex;gap:14px;align-items:center;padding:12px 16px;border-radius:12px;background:var(--ink);color:var(--bg);font-weight:500;box-shadow:0 10px 30px rgb(0 0 0/.35)}
+.toast[hidden]{display:none}.toast button{border:0;background:none;padding:6px 4px;font-weight:750;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .num{font-size:15px}
 .nm{display:block;font-size:12px;color:var(--mute);line-height:1.3;max-width:26ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .muted{color:var(--mute)}
@@ -223,7 +230,7 @@ details[open] summary::before{content:"▾"}
 .pli{display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
 .pli:last-child{border-bottom:0}
 .pli::before{counter-increment:pl;content:counter(pl);font-weight:700;color:var(--faint);text-align:center;font-variant-numeric:tabular-nums}
-.pli.dnp{opacity:.45}
+.pli.dnp{opacity:.6;counter-increment:none}.pli.dnp::before{counter-increment:none}.pli .icon{width:36px;height:36px}.pli .icon[aria-pressed=true]{color:var(--loss);border-color:var(--loss)}
 .pli.dnp::before{content:"–"}
 .pli .acts{display:flex;gap:4px}
 .vs{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px}
@@ -246,6 +253,7 @@ details[open] summary::before{content:"▾"}
   .links span{display:none}
   .links a{flex:1;justify-content:center;padding:12px 0;border:1px solid transparent;border-radius:12px}
   .links a[aria-current=page]{border-color:var(--line)}
+  .toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
   body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))}
   .brand{margin-right:auto}
   .navin .search{display:none}
@@ -263,7 +271,7 @@ details[open] summary::before{content:"▾"}
   .hide-s{display:none}
   [data-tbl=rt] th,[data-tbl=rt] td{padding-inline:4px}[data-tbl=rt] td.n{white-space:nowrap}[data-tbl=rt] .nm{max-width:13ch}
   .mt td{padding:5px 3px}
-  .mt td.al .tm{display:block;margin:0}
+  .mt td.al .tm{display:block;margin:0;padding:6px 0}.watch{padding:7px 9px;margin:-4px 0}
   .mt .box{display:block;margin:2px auto;min-width:2.8em}
   .vs{grid-template-columns:minmax(0,1fr)}
   .fig{height:200px}
@@ -511,3 +519,4 @@ td.n,.cal b,.evt .nt b,.tclock,.trow b,.trow i,.lead>i,.nudge button,.jrow .btn,
 #pform{margin-bottom:12px}#pform input[name=team]{font-family:var(--num);text-transform:uppercase}
 .mate{align-items:center;justify-content:flex-start}.mate .btn{margin-left:auto}
 #evday { scroll-margin-top: 84px; }
+@media(max-width:350px){.sk th,.sk td{padding-inline:3px}.sk .n:not(:first-child){width:3.1em}.sk th:first-child,.sk td:first-child{width:1.9em}.sksort{font-size:11px}.pli{gap:6px}.pli .acts{gap:2px}}

@@ -8,7 +8,15 @@ const URL_ = 'https://ifajescvcqokgrtcdjzo.supabase.co';
 const KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImlmYWplc2N2Y3Fva2dydGNkanpvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcyNzQzNTAsImV4cCI6MjExMjg1MDM1MH0.bVmlpgQyyVWOa-YZAa5HNuczyeevXSf1DYALauOBc6w';
 window.scoutBackend = { url: URL_, key: KEY };
 
-const read = (k, d) => { try { const v = localStorage.getItem('scout.' + k); return v ? JSON.parse(v) : d; } catch { return d; } };
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const read = (k, d) => {
+  try {
+    const v = JSON.parse(localStorage.getItem('scout.' + k));
+    if (v == null || (Array.isArray(d) && !Array.isArray(v)) || (isObj(d) && !isObj(v))) return d;
+    // One damaged entry must not stop everything else from syncing.
+    return ['notes', 'streams', 'pinlog', 'outbox', 'people'].includes(k) ? Object.fromEntries(Object.entries(v).filter(([, x]) => isObj(x))) : v;
+  } catch { return d; }
+};
 const write = (k, v) => { try { localStorage.setItem('scout.' + k, JSON.stringify(v)); } catch { /* storage full or blocked */ } };
 const drop = (...keys) => keys.forEach((k) => localStorage.removeItem('scout.' + k));
 
@@ -38,7 +46,7 @@ async function token() {
     keep(r, s.username);
     return r.access_token;
   } catch (err) {
-    if (err.status >= 400 && err.status < 500) { drop('session'); throw new Error('Please sign in again.'); }
+    if ([400, 401, 403].includes(err.status)) { drop('session'); write('expired', true); throw new Error('Please sign in again.'); }
     throw err;
   }
 }
@@ -213,11 +221,11 @@ async function sync(quick) {
   if (running) { again = true; return false; }
   running = true;
   let ok = false;
-  const seen = snapshot();
+  const seen = snapshot(), hadError = state.error;
   try {
     const t = await token();
     const { uid } = session();
-    if (quick === true) { await syncSpace(t); state = { at: new Date(), error: '' }; ok = true; if (seen !== snapshot()) changed(); running = false; if (again) { again = false; queue(); } return ok; }
+    if (quick === true) { await syncSpace(t); state = { at: new Date(), error: '' }; ok = true; if (seen !== snapshot() || hadError) changed(); running = false; if (again) { again = false; queue(); } return ok; }
     const rows = await call(`/rest/v1/scout_data?select=data&user_id=eq.${uid}`, { token: t });
     const remote = rows[0]?.data || {};
     // Someone else's data left on this device must not be mixed into this account.
@@ -235,9 +243,12 @@ async function sync(quick) {
     await syncPeople(t);
     state = { at: new Date(), error: '' };
     ok = true;
-    if (seen !== snapshot()) changed();
+    if (seen !== snapshot() || hadError) changed();
   } catch (err) {
-    state = { ...state, error: err.status ? err.message : 'No connection. Changes are saved on this device and sync later.' };
+    state = { ...state, error: err.status || !session() ? err.message : 'No connection. Changes are saved on this device and sync later.' };
+    // Say so on the page, once, and try again by itself in a minute.
+    if (session()) { clearTimeout(timer); timer = setTimeout(sync, 60000); }
+    if (state.error !== hadError || !session()) changed();
   }
   running = false;
   if (again) { again = false; queue(); }
@@ -266,6 +277,7 @@ async function signIn(username, password) {
   } catch (err) {
     throw new Error(err.status === 400 ? 'Wrong username or password.' : err.status ? err.message : 'No connection.');
   }
+  drop('expired');
   await sync();
 }
 async function create(username, password) {
@@ -279,7 +291,9 @@ async function create(username, password) {
 // Signing out removes pins and notes from the device, so only do it once they are saved.
 async function signOut() {
   while (running) await new Promise((r) => setTimeout(r, 100));
-  if (session() && !(await sync())) throw new Error('Could not save your latest changes, so you are still signed in. Try again with a connection.');
+  // With the session gone nothing can be sent, so clearing the device now would lose whatever is not saved yet.
+  if (!session()) return;
+  if (!(await sync())) throw new Error('Could not save your latest changes, so you are still signed in. Try again with a connection.');
   const s = session();
   if (s) call('/auth/v1/logout?scope=local', { method: 'POST', token: s.access }).catch(() => {});
   clearDevice();
@@ -299,6 +313,7 @@ setInterval(() => { if (read('space', null) && !running && navigator.onLine && d
 
 window.scoutAccount = {
   user: () => session()?.username || null,
+  expired: () => !session() && !!read('expired', false),
   profile: () => person(session()?.uid),
   person,
   saveProfile,
