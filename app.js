@@ -1090,14 +1090,14 @@ function viewTeam(id) {
         ${ms.some((m) => !m.scored && isAhead(m)) ? `<div class="panel"><h3>Next matches</h3>${matchTable(ms.filter((m) => !m.scored && isAhead(m)), [id])}</div>` : ''}
         <div class="panel hide-s"><h3>Match scores this season</h3>${ms.filter((m) => m.scored).length ? `<div class="fig" data-chart="team" data-team="${id}"></div><p class="muted small" style="margin:6px 0 0">Each dot is the alliance score in one match${coop ? '' : ', green for wins and red for losses'}. The line is the 5-match average.</p>` : '<div class="empty">No scored matches yet.</div>'}</div>
         <div class="panel"><h3>Events</h3>${past.length ? table([
-          { h: 'Event', r: (e) => `${eventLink(e.id)}<span class="nm">${esc(fmtRange(e))} · ${esc(place(e))}</span>` },
+          { h: 'Event', r: (e) => `${eventLink(e.id)}<span class="nm">${esc(fmtRange(e))} · ${esc(place(e))}</span>${hasVideo(e.id) ? `<div class="evstr">${streamTag(e, true)}</div>` : ''}` },
           { h: 'Place', n: 1, r: (e) => (D.rankE.get(e.id) || []).find((r) => r.team === id)?.rank ?? '–' },
           ...(coop ? [] : [{ h: 'W-L-T', n: 1, r: (e) => { const r = (D.rankE.get(e.id) || []).find((x) => x.team === id); return r ? `${r.w}-${r.l}-${r.t}` : '–'; } }]),
           { h: 'OPR', n: 1, r: (e) => fmt1(eventOPR(e.id).get(id)?.opr) },
           { h: 'Skills', n: 1, hide: 1, r: (e) => (D.skillE.get(e.id) || []).find((x) => x.team === id)?.tot ?? '–' },
           { h: '', r: (e) => (s.titles.includes(e.id) ? '<span class="pill gold">Champion</span>' : '') },
         ], past) : '<p class="muted">No results yet this season.</p>'}
-        ${up.length ? `<h3 style="margin-top:16px">Registered for</h3>${up.map((e) => `<a class="evrow" href="#event-${e.id}"><span class="pill">${esc(fmtRange(e))}</span> <b>${esc(e.name)}</b> <span class="muted small">${esc(place(e))}</span></a>`).join('')}` : ''}</div>
+        ${up.length ? `<h3 style="margin-top:16px">Registered for</h3>${up.map((e) => `<a class="evrow" href="#event-${e.id}"><span class="pill">${esc(fmtRange(e))}</span> <b>${esc(e.name)}</b> <span class="muted small">${esc(place(e))}</span> ${streamTag(e)}</a>`).join('')}` : ''}</div>
         ${past.length ? `<div class="panel"><h3>Matches</h3>${past.map((e) => { const em = ms.filter((m) => m.ev === e.id); return em.length ? `<details ${e === past[0] ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;padding:6px 0">${esc(e.name)} <span class="muted small">${count(em.length, 'match', 'matches')}</span></summary>${matchTable(em, [id])}</details>` : ''; }).join('')}</div>` : ''}
       </div>
       <div class="panel" style="position:sticky;top:84px"><h3>Your scouting notes</h3>

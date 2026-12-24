@@ -369,6 +369,7 @@ a.pin{align-items:center;text-decoration:none}
 .chip small{color:var(--faint);font-variant-numeric:tabular-nums}
 .sig{--k:var(--sig)}.finals{--k:var(--champ)}.qual{--k:var(--qual)}.league{--k:var(--league)}.skill{--k:var(--skill)}.remote{--k:var(--remote)}.casual{--k:var(--casual)}
 .ty{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap;color:var(--k);background:color-mix(in srgb,var(--k) 15%,transparent)}
+.evstr{margin-top:5px}.evstr .str{padding:4px 9px}
 .str{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:6px;font-size:11.5px;font-weight:600;white-space:nowrap;color:#fff;background:#c4302b;text-decoration:none}.str.clip{background:#5b6472}.str svg{width:8px;height:8px;fill:currentColor}
 .chip.dot::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--k);margin-right:7px}
 .chip.dot[aria-pressed=true]{color:var(--k);border-color:var(--k);background:color-mix(in srgb,var(--k) 13%,transparent)}
