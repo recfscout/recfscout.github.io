@@ -420,7 +420,7 @@ const starred = (t) => !!noteOf(t)?.star;
 
 // ------------------------------------------------------------------ small render helpers
 const tagP = () => ''; // one program, so no need to label it
-const teamLink = (id, opts = {}) => { const t = D.teams.get(id); if (!t) return '?'; return `<a class="tm" href="#team-${t.id}">${esc(t.number)}</a>${opts.name !== false && t.name ? `<span class="nm">${esc(t.name)}</span>` : ''}`; };
+const teamLink = (id, opts = {}) => { const t = D.teams.get(id); if (!t) return '?'; return opts.name === false || !t.name ? `<a class="tm" href="#team-${t.id}">${esc(t.number)}</a>` : `<a class="tl" href="#team-${t.id}"><span class="tm">${esc(t.number)}</span><span class="nm">${esc(t.name)}</span></a>`; };
 const teamChip = (id, me) => { const t = D.teams.get(id); return t ? `<a class="tm ${me && me.includes(id) ? 'me' : ''}" href="#team-${id}">${esc(t.number)}</a>` : ''; };
 const eventLink = (id) => { const e = D.events.get(id); return e ? `<a class="tm" href="#event-${id}" style="font-weight:600;white-space:normal">${esc(e.name)}</a>` : ''; };
 const count = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
@@ -537,7 +537,7 @@ function viewHome() {
     const s = stat(t.id);
     const next = (D.regsT.get(t.id) || []).map((id) => D.events.get(id)).filter((e) => e && !e.played && until(e) >= TODAY).sort((a, b) => (a.start < b.start ? -1 : 1))[0];
     const facts = [s.rating != null ? `${ratingLabel(t.prog)} ${fmt1(s.rating)}` : '', s.rank ? `Season rank #${s.rank}` : '', s.games && !progCoop(t.prog) ? `${s.w}-${s.l}-${s.t}` : '', s.skills ? `Skills ${s.skills}` : ''].filter(Boolean);
-    return `<div class="pin"><div><a class="tm" href="#team-${t.id}">${esc(t.number)}</a> <span>${esc(t.name || '')}</span> ${tagP(t.prog)}
+    return `<div class="pin"><div><a class="tl" href="#team-${t.id}"><span class="tm">${esc(t.number)}</span> <span>${esc(t.name || '')}</span></a> ${tagP(t.prog)}
       <div class="muted small">${facts.join(' · ') || 'No results yet'}</div>
       ${next ? `<div class="muted small">Next: <a href="#event-${next.id}">${esc(next.name)}</a>, ${esc(fmtDate(next.start))}</div>` : ''}</div>${starBtn(t)}</div>`;
   };
@@ -791,7 +791,7 @@ const chance = (p) => `<b class="${p >= 0.5 ? 'red' : 'blue'}">${p >= 0.5 ? 'Red
 function matchTable(ms, me) {
   const coop = ms.every(isCoop);
   const side = (ids) => ids.map((t) => teamChip(t, me)).join('');
-  const video = new Map([...new Set(ms.map((m) => m.ev))].map((id) => [id, hasVideo(id) && (window.scoutMore.allTimed(id, kit) ? (m) => D.info[id].k.some((x) => x[1] === matchName(m)) : () => true)]));
+  const video = new Map([...new Set(ms.map((m) => m.ev))].map((id) => [id, !hasVideo(id) ? () => false : window.scoutMore.allTimed(id, kit) ? (m) => D.info[id].k.some((x) => x[1] === matchName(m)) : () => true]));
   const days = new Set(ms.filter(goodTime).map(dayOf));
   let day = '';
   const rows = ms.map((m) => {
@@ -942,7 +942,7 @@ function picklist(id, regs) {
   const items = order.map((k) => D.teamKey.get(k)).filter(Boolean);
   if (!items.length) return '<div class="empty">No registered teams to rank yet.</div>';
   return `<div class="grid2"><div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h3 style="margin:0">${sp ? `Pick list for ${esc(sp.name)}` : 'Your alliance picklist'}</h3><span><button class="btn ghost" data-act="plcopy" data-ev="${id}">Copy as text</button> <button class="btn ghost" data-act="plreset" data-ev="${id}">Reset to ratings</button></span></div>
-    <div class="pl">${items.map((t, i) => { const s = stat(t.id); const dnp = pl.dnp.includes(t.key); return `<div class="pli ${dnp ? 'dnp' : ''}"><div><a class="tm" href="#team-${t.id}">${esc(t.number)}</a> <span class="muted small">${esc(t.name || '')}</span><div class="small muted">${ratingLabel(t.prog)} ${fmt1(s.rating)}${s.games ? ` · ${s.w}-${s.l}-${s.t}` : ''}${s.skills ? ` · skills ${s.skills}` : ''}${noteOf(t)?.text ? ' · ' + esc(noteOf(t).text.slice(0, 60)) : ''}</div></div><div class="acts"><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="-1" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="1" aria-label="Move down" ${i === items.length - 1 ? 'disabled' : ''}>↓</button><button class="icon" data-act="pldnp" data-ev="${id}" data-k="${esc(t.key)}" aria-label="Do not pick" title="Do not pick">✕</button></div></div>`; }).join('')}</div>
+    <div class="pl">${items.map((t, i) => { const s = stat(t.id); const dnp = pl.dnp.includes(t.key); return `<div class="pli ${dnp ? 'dnp' : ''}"><div><a class="tl" href="#team-${t.id}"><span class="tm">${esc(t.number)}</span> <span class="muted small">${esc(t.name || '')}</span></a><div class="small muted">${ratingLabel(t.prog)} ${fmt1(s.rating)}${s.games ? ` · ${s.w}-${s.l}-${s.t}` : ''}${s.skills ? ` · skills ${s.skills}` : ''}${noteOf(t)?.text ? ' · ' + esc(noteOf(t).text.slice(0, 60)) : ''}</div></div><div class="acts"><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="-1" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="1" aria-label="Move down" ${i === items.length - 1 ? 'disabled' : ''}>↓</button><button class="icon" data-act="pldnp" data-ev="${id}" data-k="${esc(t.key)}" aria-label="Do not pick" title="Do not pick">✕</button></div></div>`; }).join('')}</div>
     <span id="plmsg" class="saved"></span></div>
     <div class="panel"><h3>How to use it</h3><p class="muted small" style="margin:0">The list starts in order of season rating. Move teams up or down as you scout, and mark teams you won't pick with ✕. ${sp ? 'Everyone in your team space sees and edits this same list.' : 'It saves in this browser automatically. Use "Copy as text" to share it with your drive team, or start a <a href="#space">team space</a> to edit it together.'}</p></div></div>`;
 }
@@ -1451,7 +1451,8 @@ const spots = new Map();
 window.addEventListener('hashchange', (e) => {
   spots.set(new URL(e.oldURL).hash || '#home', window.scrollY);
   const back = history.state?.seen;
-  route();
+  // Without this a page that fails to draw leaves the old one up, as if the link did nothing.
+  try { route(); } catch (err) { console.error(err); view.innerHTML = '<div class="empty">This page could not be shown. <a href="#home">Go to Home</a></div>'; }
   if (back) window.scrollTo(0, spots.get(location.hash || '#home') || 0);
   else history.replaceState({ seen: true }, '');
 });
