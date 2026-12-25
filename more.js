@@ -452,11 +452,47 @@ function insights(a, b, k) {
       <div class="panel"><h3>Top 10 by ${ratingLabel(prog)}</h3>${rated.slice(0, 10).map((s, i) => `<div class="lead"><i>${i + 1}</i><div>${teamLink(s.id)}</div><b>${fmt1(s.rating)}</b></div>`).join('') || '<p class="muted small">No rated teams yet.</p>'}</div>
       <div class="stackv">
         <div class="panel"><h3>${ratingLabel(prog)} spread</h3>${bars(spread)}</div>
+        <div id="crowd">${crowdPanel()}</div>
         <div class="panel"><h3>Matches by month</h3>${bars([...byMonth].sort().map(([m, c]) => [new Date(m + '-15T12:00:00').toLocaleDateString(undefined, { month: 'short', year: '2-digit' }), c]))}</div>
         <div class="panel"><h3>Rated teams by region</h3>${bars([...regions].sort((x, y) => y[1] - x[1]).slice(0, 8))}</div>
       </div>
     </div>`;
 }
+
+// ------------------------------------------------------------------ how many people are on the site
+// While the page is in view it says "still here" once a minute with a random id, which is replaced every day.
+// The server keeps only that id and a time. Copies of the app run elsewhere are not counted.
+let crowd = null, crowdAt = 0;
+const countHere = () => window.scoutCount ?? location.hostname === 'recfscout.com';
+const peopleNow = (n) => `${n.toLocaleString()} ${n === 1 ? 'person' : 'people'} here now`;
+function crowdPanel() {
+  if (!crowd) return '';
+  const from = crowd.days.findIndex((d) => d[1] > 0), days = from < 0 ? [] : crowd.days.slice(from), top = Math.max(1, ...days.map((d) => d[1]));
+  return `<div class="panel"><h3>People on the site</h3><div class="crowd"><div><b>${crowd.now.toLocaleString()}</b><span>here now</span></div><div><b>${crowd.days.at(-1)[1].toLocaleString()}</b><span>visited today</span></div></div>
+    ${days.length > 1 ? days.map(([d, n]) => `<div class="barrow"><span class="small">${new Date(d + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</span><div class="track"><i style="width:${(n / top) * 100}%"></i></div><span class="small muted">${n.toLocaleString()}</span></div>`).join('') : ''}
+    <p class="muted small">Someone who uses two devices counts twice. No names or accounts are recorded.</p></div>`;
+}
+function showCrowd() {
+  const line = document.getElementById('here'), box = document.getElementById('crowd');
+  if (line) { line.hidden = !crowd?.now; line.lastChild.textContent = crowd ? peopleNow(crowd.now) : ''; }
+  if (box) box.innerHTML = crowdPanel();
+}
+async function sayHere() {
+  if (!countHere() || document.visibilityState !== 'visible' || !navigator.onLine || Date.now() - crowdAt < 50000) return;
+  crowdAt = Date.now();
+  try {
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    let mine = null; try { mine = JSON.parse(localStorage.getItem('scout.visit')); } catch { /* damaged or blocked */ }
+    if (mine?.day !== day || !/^[\da-f-]{36}$/.test(mine.id)) { mine = { day, id: crypto.randomUUID() }; localStorage.setItem('scout.visit', JSON.stringify(mine)); }
+    const { url, key } = window.scoutBackend;
+    const res = await fetch(url + '/rest/v1/rpc/visitors', { method: 'POST', headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_id: mine.id }) });
+    const got = res.ok ? await res.json() : null;
+    if (got && Number.isFinite(got.now) && Array.isArray(got.days) && got.days.length) { crowd = got; showCrowd(); }
+  } catch { /* offline, or storage is blocked: the count can wait */ }
+}
+setInterval(sayHere, 60000);
+document.addEventListener('visibilitychange', sayHere);
+setTimeout(sayHere, 1500); // after the page itself has loaded
 
 // ------------------------------------------------------------------ tools: match timer and whiteboard
 let clockRun = null, audio = null;

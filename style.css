@@ -197,6 +197,8 @@ h1[tabindex],main[tabindex]{outline:none}
 .me{text-decoration:underline;text-underline-offset:3px;font-weight:800!important}
 
 /* charts */
+.here{margin-top:-14px}.here i{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--win);margin-right:6px}
+#crowd:empty{display:none}.crowd{display:flex;gap:28px;margin-bottom:10px}.crowd b{display:block;font-family:var(--num);font-size:26px;line-height:1.2}.crowd span{color:var(--mute);font-size:12.5px}
 .barrow{display:grid;grid-template-columns:minmax(5.5em,auto) minmax(0,1fr) 3.5em;gap:10px;align-items:center;padding:4px 0}
 .barrow .track{background:var(--soft);height:8px;overflow:hidden}
 .barrow .track i{display:block;height:100%}
