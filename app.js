@@ -650,7 +650,7 @@ function viewAccount() {
     <form class="panel acctbox" id="pform"><h3>Profile</h3>
       <div class="ppic"><span id="pava">${avatar(p, user, 1)}</span><div class="qrow"><label class="btn ghost">${p.photo ? 'Change picture' : 'Add picture'}<input type="file" id="pfile" accept="image/*" class="sr"></label><button type="button" class="btn ghost" id="pclear" ${p.photo ? '' : 'hidden'}>Remove</button></div></div>
       <label>Name<input type="text" name="name" maxlength="40" autocomplete="nickname" value="${esc(p.name)}" placeholder="First name or nickname"></label>
-      <label>Team number<input type="text" name="team" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(p.team.split('|')[1] || '')}" placeholder="1898A"></label>
+      <label>Team number<input type="text" name="team" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(p.team.split('|')[1] || '')}" placeholder="1898R"></label>
       <p class="small muted" id="pteam"></p>
       <button class="btn" type="submit">Save profile</button> <span class="saved" id="pmsg" role="status"></span>
       <p class="muted small">Only you and people in your team space can see this. Team numbers aren't checked, so a number here doesn't prove someone is on that team.</p>
