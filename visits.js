@@ -1,10 +1,10 @@
-/* Visit counting with Google Analytics. Nothing is loaded from Google until someone presses Allow, and it stays off
-   completely while ID is empty. Used by the app and by the pages made in src/scout/pages.ts.
-   Google never gets the real address or title: a team space's name is a page title, and invites have a code in the
+/* Visit counting with GoatCounter (goatcounter.com): totals per page, without cookies, so nobody has to be asked first.
+   Off while CODE is empty. Used by the app and by the pages made in src/scout/pages.ts.
+   It never gets the real address or title: a team space's name is a page title, and invites have a code in the
    address. page() turns them into plain names such as /app/space. */
 {
 'use strict';
-const ID = 'G-GMGHB7TLX6'; // the Measurement ID from Google Analytics. It is public; empty turns counting off
+const CODE = ''; // the first part of the GoatCounter address, such as recfscout for recfscout.goatcounter.com
 const SITE = 'recfscout.com';
 const KEY = 'scout.visits';
 
@@ -22,65 +22,44 @@ function page(path, hash) {
 const tags = (search) => { const out = [...new URLSearchParams(search)].filter(([k, v]) => /^utm_(source|medium|campaign)$/.test(k) && /^[\w-]{1,40}$/.test(v)); return out.length ? '?' + new URLSearchParams(out) : ''; };
 const from = (url) => { try { const u = new URL(url); return u.hostname === location.hostname ? '' : u.origin + '/'; } catch { return ''; } };
 
-const read = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
-const save = (v) => { try { localStorage.setItem(KEY, v); } catch { /* storage blocked: ask again next time */ } };
-const available = () => !!ID && (location.hostname === SITE || !!window.scoutVisitsTest);
+let choice = null; // for browsers that block storage
+const read = () => { try { return localStorage.getItem(KEY) ?? choice; } catch { return choice; } };
+const save = (v) => { choice = v; try { localStorage.setItem(KEY, v); } catch { /* storage blocked: it lasts until the page is closed */ } };
+// Not on copies of the app run elsewhere, in a frame, or by an automated browser.
+const available = () => /^[a-z0-9-]+$/i.test(CODE) && (location.hostname === SITE || !!window.scoutVisitsTest) && window.top === window && !navigator.webdriver;
 // A browser set to refuse tracking has already answered.
 const refused = () => navigator.globalPrivacyControl === true || navigator.doNotTrack === '1';
+const on = () => available() && !refused() && read() !== 'no';
 
-let on = false, last = null;
-const gtag = function () { window.dataLayer.push(arguments); };
+let last = null;
 function send() {
   const now = page(location.pathname, location.hash);
-  if (!on || now === last) return;
-  const base = `https://${SITE}`;
-  gtag('set', { page_location: base + now + (last === null ? tags(location.search) : ''), page_title: now, page_referrer: last === null ? from(document.referrer) : base + last });
-  gtag('event', 'page_view');
+  if (!on() || now === last) return;
+  const ask = new URLSearchParams({ p: now, rnd: Math.random().toString(36).slice(2) });
+  if (last === null) { const r = from(document.referrer), q = tags(location.search); if (r) ask.set('r', r); if (q) ask.set('q', q.slice(1)); }
+  const dot = new Image();
+  dot.referrerPolicy = 'no-referrer'; // or the browser adds the address of this site as where they came from
+  dot.src = `https://${CODE}.goatcounter.com/count?${ask}`;
   last = now;
 }
-function start() {
-  if (on || !available()) return;
-  on = true; window[`ga-disable-${ID}`] = false;
-  if (!window.dataLayer) {
-    window.dataLayer = [];
-    gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'granted' });
-    gtag('set', { send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false });
-    gtag('js', new Date());
-    // The names go in before the account is set up, so nothing is ever sent with the real ones.
-    gtag('set', { page_location: `https://${SITE}${page(location.pathname, location.hash)}`, page_title: page(location.pathname, location.hash), page_referrer: from(document.referrer) });
-    gtag('config', ID, { send_page_view: false, cookie_expires: 180 * 86400 });
-    const s = document.createElement('script');
-    s.async = true; s.src = `https://www.googletagmanager.com/gtag/js?id=${ID}`;
-    document.head.append(s);
-  }
-  send();
-}
-function stop() {
-  on = false; window[`ga-disable-${ID}`] = true;
-  for (const c of document.cookie.split(';')) { const name = c.split('=')[0].trim(); if (/^_ga/.test(name)) for (const d of ['', `; domain=.${SITE}`]) document.cookie = `${name}=; max-age=0; path=/${d}`; }
-}
-const choose = (yes) => { save(yes ? 'yes' : 'no'); if (yes) start(); else stop(); settings(); };
 
-const button = (text, cls, act) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = text; b.addEventListener('click', act); return b; };
-function ask() {
-  const box = document.createElement('section'), text = document.createElement('p'), more = document.createElement('a');
-  box.className = 'consent'; box.setAttribute('aria-label', 'Visit counting');
-  more.href = '/privacy/'; more.textContent = 'Privacy';
-  text.append('Can we count your visit with Google Analytics? It uses cookies and shows us which pages people use. It never gets your notes or account. ', more);
-  const done = (yes) => { box.remove(); choose(yes); };
-  box.append(text, button('Allow', 'btn ghost', () => done(true)), button('No thanks', 'btn ghost', () => done(false)));
-  document.body.append(box);
-}
 // The switch on the privacy page.
 function settings() {
   const at = document.getElementById('visits');
   if (!at) return;
-  const yes = on;
-  at.textContent = !available() ? 'Google Analytics is not in use right now.' : refused() ? 'Your browser asks sites not to track you, so this is off.' : `Google Analytics is ${yes ? 'on' : 'off'} in this browser. `;
-  if (available() && !refused()) at.append(button(yes ? 'Turn off' : 'Turn on', 'btn ghost', () => { document.querySelector('.consent')?.remove(); choose(!yes); }));
+  if (!available()) { at.textContent = 'Visit counting is not in use right now.'; return; }
+  if (refused()) { at.textContent = 'Your browser asks sites not to track you, so your visits are not counted.'; return; }
+  const yes = on(), b = document.createElement('button');
+  at.textContent = yes ? 'Your visits are counted. ' : 'Your visits are not counted. ';
+  b.type = 'button'; b.className = 'btn ghost'; b.textContent = yes ? "Don't count my visits" : 'Count my visits';
+  b.addEventListener('click', () => { save(yes ? 'no' : 'yes'); send(); settings(); });
+  at.append(b);
 }
 
-if (available() && !refused()) { if (read() === 'yes') start(); else if (read() !== 'no') ask(); }
+// Google Analytics was used for a short time in December 2026. Remove the cookies it left with anyone who allowed it.
+for (const c of document.cookie.split(';')) { const name = c.split('=')[0].trim(); if (/^_ga/.test(name)) for (const d of ['', `; domain=.${SITE}`]) document.cookie = `${name}=; max-age=0; path=/${d}`; }
+
+send();
 settings();
 // After the app has handled the new address itself.
 window.addEventListener('hashchange', () => setTimeout(send, 0));
