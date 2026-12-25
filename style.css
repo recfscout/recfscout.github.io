@@ -480,7 +480,7 @@ a.pin{align-items:center;text-decoration:none}
   .sk th:first-child,.sk td:first-child{width:2.4em}.sk .n:not(:first-child){width:3.9em}.sksort.dr::before,.sksort.pr::before{display:none}
 }
 .rgpanel td{padding-block:11px}.rgpanel tbody tr{cursor:pointer}.rgpanel tbody tr:hover{background:var(--soft)}.rgpanel .hide-s:nth-child(3){width:28%}.rgfew{margin:12px 2px;line-height:1.9}.rgfew .tm{font-weight:600}
-@media(max-width:400px){.boards{display:flex}.boards a{flex:1;padding-inline:8px;text-align:center}}
+@media(max-width:480px){.boards{display:flex}.boards a{flex:1 1 auto;padding-inline:4px;text-align:center}}
 
 /* scoreboard figures */
 td.n,.cal b,.evt .nt b,.tclock,.trow b,.trow i,.lead>i,.nudge button,.jrow .btn,.chip small,.pli::before,.mtime,.sktop strong,.skn,.skwho b,.mday b,.mday small{font-family:var(--num);letter-spacing:-.03em}

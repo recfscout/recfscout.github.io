@@ -426,10 +426,10 @@ function trueskillUpdate(m, ratings) {
 function seasonStats() {
   if (S.season) return S.season;
   const st = new Map();
-  const get = (id) => { let s = st.get(id); if (!s) st.set(id, (s = { id, w: 0, l: 0, t: 0, scores: [], oprSum: 0, oprN: 0, oprBest: null, oprLast: null, ccwmSum: 0, ccwmN: 0, skills: 0, skillsEv: null, titles: [], events: new Set(), mu: null, sigma: null, tsN: 0 })); return s; };
+  const get = (id) => { let s = st.get(id); if (!s) st.set(id, (s = { id, w: 0, l: 0, t: 0, scores: [], oprSum: 0, oprN: 0, oprBest: null, oprLast: null, ccwmSum: 0, ccwmN: 0, dprSum: 0, skills: 0, skillsEv: null, titles: [], events: new Set(), mu: null, sigma: null, tsN: 0 })); return s; };
   for (const [evId] of D.events) {
     const o = eventOPR(evId);
-    for (const [t, r] of o) { const s = get(t); s.oprSum += r.opr * r.n; s.oprN += r.n; s.oprBest = Math.max(s.oprBest ?? -Infinity, r.opr); if (r.ccwm != null) { s.ccwmSum += r.ccwm * r.n; s.ccwmN += r.n; } }
+    for (const [t, r] of o) { const s = get(t); s.oprSum += r.opr * r.n; s.oprN += r.n; s.oprBest = Math.max(s.oprBest ?? -Infinity, r.opr); if (r.ccwm != null) { s.ccwmSum += r.ccwm * r.n; s.dprSum += r.dpr * r.n; s.ccwmN += r.n; } }
     for (const c of champions(evId)) for (const t of c.teams) get(t).titles.push(evId);
   }
   // Latest OPR: most recent event in date order.
@@ -463,6 +463,7 @@ function seasonStats() {
   for (const s of st.values()) {
     s.opr = s.oprN ? s.oprSum / s.oprN : null;
     s.ccwm = s.ccwmN ? s.ccwmSum / s.ccwmN : null;
+    s.dpr = s.ccwmN ? s.dprSum / s.ccwmN : null;
     s.games = s.w + s.l + s.t;
     s.winPct = s.games ? (s.w + s.t / 2) / s.games : null;
     s.avg = s.scores.length ? s.scores.reduce((a, b) => a + b, 0) / s.scores.length : null;
@@ -519,6 +520,7 @@ const onNow = (e, champs) => !cancelled(e) && e.start <= dayFrom(1) && (e.kind =
 const HELP = `<details class="help"><summary>What do these numbers mean?</summary><dl>
   <dt>TrueSkill</dt><dd>A rating from match wins and losses. Higher is better, and it stays cautious until a team has played several matches.</dd>
   <dt>OPR</dt><dd>An estimate of the points a team adds in a match.</dd>
+  <dt>DPR</dt><dd>An estimate of the points opponents score against a team in a match. Lower is better, and it can dip below zero.</dd>
   <dt>CCWM</dt><dd>Points a team adds minus the points it lets opponents score. Above zero is good.</dd>
   <dt>W-L-T</dt><dd>Wins, losses and ties.</dd>
   <dt>Skills</dt><dd>Best skills challenge score: driver plus programming.</dd></dl></details>`;
@@ -1171,7 +1173,7 @@ const chartRO = new ResizeObserver((entries) => { for (const en of entries) if (
 function drawCharts() { charts.forEach((c) => chartRO.unobserve(c)); charts = [...view.querySelectorAll('[data-chart]')]; charts.forEach((c) => chartRO.observe(c)); }
 
 // ---- Rankings
-const boards = (on) => `<div class="seg boards">${[['rankings', 'Ratings'], ['skills', 'Skills'], ['regions', 'Regions']].map(([k, n]) => `<a href="#${k}" ${k === on ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</div>`;
+const boards = (on) => `<div class="seg boards">${[['rankings', 'TrueSkill'], ['rankings-opr', 'OPR'], ['rankings-dpr', 'DPR'], ['skills', 'Skills'], ['regions', 'Regions']].map(([k, n]) => `<a href="#${k}" ${k === on ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</div>`;
 
 // How strong each region is, judged on its ten best teams so beginners don't drag a region down. Bigger
 // regions have more teams to pick ten from. Under ten rated teams there isn't enough to place it.
@@ -1251,32 +1253,35 @@ function viewRegion(region) {
     ${grade.html ? `<div class="chips">${grade.html}</div>` : ''}
     <div class="panel">${table(cols, shown, key, 'rt')}${shown.length < sorted.length ? `<button type="button" class="btn ghost" data-act="rtall" data-v="${esc(region)}">Show all ${sorted.length}</button>` : ''}</div>`;
 }
-function viewRankings(prog) {
+// OPR and DPR swing wildly on a few matches, so a team needs this many rated qualifiers to be placed.
+const OPR_MIN = 10;
+function viewRankings(by) {
   setNav('rankings');
-  prog = 'ACH';
-  const coop = progCoop(prog);
+  const prog = 'ACH', board = by === 'opr' || by === 'dpr' ? by : 'rating';
+  if ((UI.rkBoard || 'rating') !== board) { UI.rkBoard = board; UI.rkSort = ''; UI.rkPage = 0; UI.rev = { ...UI.rev, rk: false }; saveUI(); } // each board opens best first
   const regions = new Set();
-  let rows = [...seasonStats().values()].filter((s) => s.prog === prog && (s.games || s.opr != null || s.skills));
+  let rows = [...seasonStats().values()].filter((s) => s.prog === prog && (board === 'rating' ? s.games || s.opr != null || s.skills : s[board] != null && s.oprN >= OPR_MIN));
   rows.forEach((s) => D.teams.get(s.id)?.region && regions.add(D.teams.get(s.id).region));
   const grade = gradeSwitch(rows.map((s) => s.id));
   if (grade.on) rows = rows.filter((s) => D.teams.get(s.id)?.grade === grade.on);
-  const place_ = new Map(rows.filter((s) => s.rank).sort((a, b) => a.rank - b.rank).map((s, i) => [s.id, i + 1]));
+  const place_ = new Map(rows.filter((s) => s[board] != null).sort((a, b) => (board === 'dpr' ? a.dpr - b.dpr : b[board] - a[board])).map((s, i) => [s.id, i + 1]));
   const q = (UI.rkQ || '').toLowerCase();
   if (UI.rkRegion) rows = rows.filter((s) => D.teams.get(s.id)?.region === UI.rkRegion);
   if (q) rows = rows.filter((s) => { const t = D.teams.get(s.id); return `${t.number} ${t.name} ${t.org} ${t.city}`.toLowerCase().includes(q); });
-  const key = UI.rkSort || 'rating';
+  const key = UI.rkSort || board;
+  const num = (k, h, hide, asc) => ({ k, h, n: 1, hide, asc, r: (s) => (k === board ? `<b>${fmt1(s[k])}</b>` : fmt1(s[k])), v: (s) => s[k] });
+  const rec = (hide) => ({ k: 'rec', h: 'W-L-T', n: 1, hide, r: (s) => (s.games ? `${s.w}-${s.l}-${s.t}` : '–'), v: (s) => s.winPct });
   const cols = [
-    { k: 'rank', h: '#', n: 1, r: (s) => place_.get(s.id) ?? '–', v: (s) => s.rank, asc: true },
+    { k: 'rank', h: '#', n: 1, r: (s) => place_.get(s.id) ?? '–', v: (s) => place_.get(s.id), asc: true },
     { k: 'team', h: 'Team', r: (s) => teamLink(s.id), v: (s) => D.teams.get(s.id).number, asc: true },
-    { k: 'rating', h: ratingLabel(prog), n: 1, r: (s) => `<b>${fmt1(s.rating)}</b>`, v: (s) => s.rating },
-    ...(coop ? [{ k: 'avg', h: 'Avg score', n: 1, r: (s) => fmt1(s.avg), v: (s) => s.avg }] : [{ k: 'rec', h: 'W-L-T', n: 1, r: (s) => (s.games ? `${s.w}-${s.l}-${s.t}` : '–'), v: (s) => s.winPct }]),
-    { k: 'skills', h: 'Skills', n: 1, hide: 1, r: (s) => s.skills || '–', v: (s) => s.skills || null },
+    ...(board === 'rating' ? [num('rating', 'TrueSkill'), rec(), num('opr', 'OPR', 1), num('dpr', 'DPR', 1, true), { k: 'skills', h: 'Skills', n: 1, hide: 1, r: (s) => s.skills || '–', v: (s) => s.skills || null }]
+      : [...(board === 'opr' ? [num('opr', 'OPR'), num('dpr', 'DPR', 0, true)] : [num('dpr', 'DPR', 0, true), num('opr', 'OPR')]), num('rating', 'TrueSkill', 1), rec(1), { k: 'n', h: 'Matches', n: 1, hide: 1, r: (s) => s.oprN, v: (s) => s.oprN }]),
   ];
   const sorted = sortTable(rows, cols, key, 'rk');
   const page = Math.min(UI.rkPage || 0, Math.max(0, Math.ceil(sorted.length / 100) - 1));
   view.innerHTML = `
-    ${boards('rankings')}
-    <div class="head"><div><h1>${esc(PROG[prog])} rankings</h1><div class="sub">${coop ? 'Ranked by OPR: points a team adds per match.' : 'Ranked by TrueSkill, from match wins and losses.'} ${count(rows.length, 'team')}.</div></div></div>
+    ${boards(board === 'rating' ? 'rankings' : `rankings-${board}`)}
+    <div class="head"><div><h1>${{ rating: `${esc(PROG[prog])} rankings`, opr: 'Best offense (OPR)', dpr: 'Best defense (DPR)' }[board]}</h1><div class="sub">${{ rating: 'Ranked by TrueSkill, from match wins and losses.', opr: 'About how many points a team adds in a match. Higher is better.', dpr: 'About how many points opponents score against a team in a match. Lower is better.' }[board]} ${count(rows.length, 'team')}${board === 'rating' ? '' : ` with at least ${OPR_MIN} qualification matches`}.</div></div></div>
     ${HELP}
     <div class="chips">${grade.html}<select id="rkRegion" aria-label="Region"><option value="">All regions</option>${[...regions.add(UI.rkRegion || '')].filter(Boolean).sort().map((r) => `<option ${UI.rkRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select><input type="search" id="rkQ" aria-label="Filter teams" placeholder="Filter teams" value="${esc(UI.rkQ || '')}" style="flex:1 1 200px"></div>
     <div class="panel">${rows.length ? table(cols, sorted.slice(page * 100, page * 100 + 100), key, 'rk') : `<div class="empty">${q || UI.rkRegion || grade.on ? 'No teams match these filters.' : 'No teams with results yet.'}</div>`}
