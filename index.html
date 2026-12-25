@@ -3,8 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>RECF Scout</title>
+<title>RECF Scout: team stats, rankings and skills for RECF Achieve robotics</title>
 <meta name="description" content="Look up any RECF Achieve team: record, ratings, skills, match schedules and predicted scores. Unofficial, not affiliated with RECF.">
+<link rel="canonical" href="https://recfscout.com/">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"RECF Scout","url":"https://recfscout.com/"}</script>
 <!-- Link previews in Discord, iMessage, Slack and so on -->
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="RECF Scout">
@@ -80,7 +82,15 @@
     <p id="progress">Loading season data…</p>
   </div>
 </main>
+<!-- For search engines and anyone new. Shown under Home only (see .about in style.css). -->
+<section class="about">
+  <h2>What is RECF Scout?</h2>
+  <p>RECF Scout is a free website for students, coaches and families at RECF Achieve robotics competitions. Look up a team to see its win-loss record, TrueSkill rating, OPR, skills scores and tournament titles. Open an event for its rankings, match schedule and predicted scores.</p>
+  <p>You can also compare teams, keep scouting notes, build an alliance picklist and get an alert when it's nearly time to queue. Results are updated every day, and the last ones you loaded still open without a connection.</p>
+  <p>Start with the <a href="/rankings/">team rankings</a> or the <a href="/skills/">world skills rankings</a>. New to this? Read <a href="/guides/how-to-scout-an-recf-achieve-event/">how to scout an event</a>, <a href="/guides/what-opr-ccwm-and-trueskill-mean/">what OPR and TrueSkill mean</a> and <a href="/guides/how-to-build-an-alliance-pick-list/">how to build a pick list</a>.</p>
+</section>
 <p class="site-note">Unofficial scouting app. Not affiliated with RECF.</p>
+<p class="site-note footlinks"><a href="/guides/">Guides</a> · <a href="/privacy/">Privacy</a></p>
 <p class="site-note here" id="here" hidden><i></i><span></span></p>
 <script>
 // If one of the app's files fails to arrive, load the page again once.
@@ -120,5 +130,6 @@ addEventListener('error', (e) => {
 <script src="sync.js"></script>
 <script src="more.js"></script>
 <script src="app.js"></script>
+<script src="visits.js"></script>
 </body>
 </html>

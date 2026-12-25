@@ -1,14 +1,25 @@
 /* Keeps a copy of the app and the season data so it opens with slow or no wifi. */
-const CACHE = 'scout-v26';
-const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'more.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'data.json'];
+const CACHE = 'scout-v29';
+const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'data.json'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
-  caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+  caches.keys().then(async (keys) => {
+    const old = keys.filter((k) => k !== CACHE);
+    await Promise.all(old.map((k) => caches.delete(k)));
+    await self.clients.claim();
+    // This copy came with its own download of the results, which may be newer than what open pages show.
+    if (old.length) await tell();
+  }),
 ));
 
+const tell = async () => { for (const c of await self.clients.matchAll()) c.postMessage('new-data'); };
+
 async function save(req, res) {
-  if (res.ok || res.type === 'opaque') await (await caches.open(CACHE)).put(req, res.clone());
+  if (res.ok || res.type === 'opaque') {
+    const copy = res.clone();
+    try { await (await caches.open(CACHE)).put(req, copy); } catch { /* no room to save it: what arrived still works */ }
+  }
   return res;
 }
 
@@ -18,7 +29,7 @@ async function data(e) {
   const fresh = fetch(e.request).then(async (res) => {
     const changed = saved && res.ok && saved.headers.get('etag') !== res.headers.get('etag');
     await save(e.request, res);
-    if (changed) for (const c of await self.clients.matchAll()) c.postMessage('new-data');
+    if (changed) await tell();
     return res;
   });
   if (!saved) return fresh;
@@ -49,6 +60,8 @@ self.addEventListener('fetch', (e) => {
   if (/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => save(e.request, res))));
   } else if (url.href.startsWith(self.registration.scope)) {
+    // The pages made for search engines number in the thousands: leave them to the browser, or they fill the offline copy.
+    if (/^((team|event|region|rankings|skills|guides|privacy)\/|404\.html|sitemap\.xml|robots\.txt)/.test(url.href.slice(self.registration.scope.length))) return;
     e.respondWith(url.pathname.endsWith('/data.json') ? data(e) : shell(e));
   }
 });

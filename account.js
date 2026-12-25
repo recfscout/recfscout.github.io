@@ -216,7 +216,8 @@ async function saveProfile({ name, photo, team }) {
 
 // quick = only the team space, for the regular check while the app is open.
 async function sync(quick) {
-  clearTimeout(timer);
+  // A full save may be due in a moment. The team check doesn't cover it, so it must not cancel it.
+  if (quick !== true) clearTimeout(timer);
   if (!session()) return false;
   if (running) { again = true; return false; }
   running = true;
@@ -324,7 +325,7 @@ window.scoutAccount = {
   spaceKnown: () => spaceKnown,
   teamNotes: (key) => Object.entries((session() && read('space', null)?.theirs[key]) || {}).map(([id, n]) => ({ ...n, id, by: person(id).name || n.by })).filter((n) => n.data && !empty('note', { r: {}, tags: [], ...n.data })).sort((a, b) => time(b.at) - time(a.at)),
   allTeamNotes: () => Object.keys((session() && read('space', null)?.theirs) || {}),
-  spaceCreate: (name) => spaceDo('space_create', { p_name: name }),
+  spaceCreate: (name, team) => spaceDo('space_create', { p_name: name, p_team: team }),
   spaceJoin: (code) => spaceDo('space_join', { p_code: code }),
   spaceRemove: (id) => spaceDo('space_remove', { p_user: id }),
   spaceNewCode: () => spaceDo('space_new_code'),

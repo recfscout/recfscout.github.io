@@ -93,7 +93,12 @@ body.home .navin .search{visibility:hidden}
 .net button{margin-left:8px;cursor:pointer}
 @media(max-width:760px){input,select,textarea{font-size:16px!important}}
 
-.site-note{text-align:center;color:var(--faint);font-size:12px;margin:24px 16px}
+/* What the site is, under Home. While loading it waits below the screen; other pages don't have it. */
+.about{max-width:720px;margin:0 auto;padding:0 14px;color:var(--mute)}.about h2{font-size:16px;color:var(--ink)}.about a{color:var(--acc)}
+#view:has(.loading){min-height:100vh}
+body:not(.home) #view:not(:has(.loading))~.about{display:none}
+
+.site-note{text-align:center;color:var(--faint);font-size:12px;margin:24px 16px}.footlinks{margin-top:-14px}.footlinks a{display:inline-block;padding:8px 4px}
 
 .qpanel{margin-bottom:14px}
 .qpanel p{margin:0 0 8px}
@@ -523,3 +528,9 @@ td.n,.cal b,.evt .nt b,.tclock,.trow b,.trow i,.lead>i,.nudge button,.jrow .btn,
 .mate{align-items:center;justify-content:flex-start}.mate .btn{margin-left:auto}
 #evday { scroll-margin-top: 84px; }
 @media(max-width:350px){.sk th,.sk td{padding-inline:3px}.sk .n:not(:first-child){width:3.1em}.sk th:first-child,.sk td:first-child{width:1.9em}.sksort{font-size:11px}.pli{gap:6px}.pli .acts{gap:2px}}
+
+/* The question about counting visits (visits.js). Both answers look the same on purpose. */
+.consent{position:fixed;z-index:34;left:12px;right:12px;bottom:calc(20px + env(safe-area-inset-bottom,0px));max-width:560px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px;padding:14px 16px;border-radius:14px;background:var(--card);border:1px solid var(--line);box-shadow:0 10px 30px rgb(0 0 0/.35)}
+.consent p{margin:0;flex:1 1 100%;font-size:13.5px}.consent a{color:var(--acc)}.consent .btn{flex:1;min-height:44px}
+#visits .btn{display:block;margin-top:10px}
+@media(max-width:860px){body:has(.links) .consent{bottom:calc(96px + env(safe-area-inset-bottom,0px))}}

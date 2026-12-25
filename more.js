@@ -31,7 +31,7 @@ function unlisted(k, e, list) {
 
 // How an address names a match. Rows move when results come in, so their position won't do.
 const slug = (m) => key(m).replaceAll('|', '.');
-let player = null, ready = false, pending = null, current = null, turn = 0, watching = null, onKey = null;
+let visit = 0, player = null, ready = false, pending = null, current = null, turn = 0, watching = null, onKey = null;
 function youtube() {
   return (youtube.p ||= new Promise((resolve, reject) => {
     if (window.YT?.Player) return resolve();
@@ -91,6 +91,7 @@ function jumper(evArg, matchArg, k) {
   const { D, esc, view, fmtDate, matchName, clock, teamLink } = k;
   k.setNav('jumper');
   clearInterval(watching);
+  const thisVisit = ++visit; // opening the page again retires everything the last visit left running
   const e = D.events.get(+evArg);
   if (!e) return picker(k);
   let list = schedule(k, e.id).map((m) => ({ ...m })), live = null;
@@ -251,7 +252,7 @@ function jumper(evArg, matchArg, k) {
   }, 0);
 
   // Results and match times from the server, refreshed while the event is on.
-  const here = () => k.$('#jmatches') && location.hash.split('-')[1] === String(e.id);
+  const here = () => thisVisit === visit && k.$('#jmatches') && location.hash.split('-')[1] === String(e.id);
   const teamwork = ['ENG', 'ADC', 'PRO'].includes(e.prog);
   const merge = (state) => {
     const have = new Map(list.map((m) => [key(m), m]));
@@ -397,12 +398,13 @@ function jumper(evArg, matchArg, k) {
 }
 
 // ------------------------------------------------------------------ team directory
-let tf = { region: '', q: '', n: 60 }, byNumber = null;
+let tf = { region: '', q: '', n: 60 }, byNumber = null, byNumberOf = null;
 function teams(a, b, k) {
   const { D, esc, view, tagP, place, stat } = k;
   k.setNav('teams');
   const order = new Intl.Collator(undefined, { numeric: true });
-  const all = (byNumber ||= [...D.teams.values()].sort((x, y) => order.compare(x.number, y.number)));
+  if (byNumberOf !== D) { byNumberOf = D; byNumber = [...D.teams.values()].sort((x, y) => order.compare(x.number, y.number)); }
+  const all = byNumber;
   const regions = [...new Set(all.map((t) => t.region).filter(Boolean))].sort();
   const grades = [...new Set(all.map((t) => t.grade).filter(Boolean))].sort();
   const pick = (id, label, any, options, on) => `<select id="${id}" aria-label="${label}"><option value="">${any}</option>${options.map(([v, l]) => `<option value="${esc(v)}" ${on === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
@@ -415,7 +417,7 @@ function teams(a, b, k) {
     const q = tf.q.trim().toLowerCase(), tight = q.replace(/[\s-]/g, ''), grade = grades.includes(k.grade) ? k.grade : '';
     const rows = all.filter((t) => (!grade || t.grade === grade) && (!tf.region || t.region === tf.region) && (!q || t.number.toLowerCase().startsWith(tight) || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q)));
     k.$('#tcount').textContent = `${rows.length.toLocaleString()} ${rows.length === 1 ? 'team' : 'teams'}`;
-    k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${t.id}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span><em>Skills<i>${s.skills || '–'}</i></em></a>`; }).join('') || '<div class="empty">No teams match.</div>')
+    k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${esc(t.number)}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span><em>Skills<i>${s.skills || '–'}</i></em></a>`; }).join('') || '<div class="empty">No teams match.</div>')
       + (rows.length > tf.n ? '<button type="button" class="btn ghost more" id="tmore">Show more</button>' : '');
     k.$('#tmore')?.addEventListener('click', () => { tf.n += 60; draw(); });
   };
@@ -607,7 +609,7 @@ function space(code, _, k) {
   if (s && bare(store.get('invite', '')) === bare(s.code)) store.set('invite', '');
   const invite = String(store.get('invite', '') || '');
   const shares = '<ul class="plain"><li>Notes and ratings, each with the name of who wrote it</li><li>Pinned teams and events</li><li>Alliance pick lists</li><li>Jumper times and streams you add</li></ul>';
-  const run = (btn, job) => { btn.disabled = true; k.$('#smsg').textContent = ''; job().then(() => { store.set('invite', ''); if (location.hash === '#space') k.rerender(); }, (err) => { btn.disabled = false; const m = k.$('#smsg'); if (m) m.textContent = err.message; }); };
+  const run = (btn, job, keepInvite) => { btn.disabled = true; k.$('#smsg').textContent = ''; job().then(() => { if (!keepInvite) store.set('invite', ''); if (location.hash === '#space') k.rerender(); }, (err) => { btn.disabled = false; const m = k.$('#smsg'); if (m) m.textContent = err.message; }); };
   if (!user) {
     view.innerHTML = `<div class="head"><div><h1>Team space</h1><div class="sub">One shared set of scouting data for your whole team.</div></div></div>
       <div class="panel acctbox">${invite ? '<p><b>You have an invite.</b> Sign in or create an account and you can join.</p>' : ''}<p>Everyone in the space shares:</p>${shares}<a class="btn" href="#account" style="text-decoration:none">Sign in to start</a></div>`;
@@ -618,11 +620,16 @@ function space(code, _, k) {
     if (!A.spaceKnown()) { A.sync().then((ok) => { if (ok && location.hash === '#space' && !k.busy()) k.rerender(); }); }
     view.innerHTML = `<div class="head"><div><h1>Team space</h1><div class="sub">One shared set of scouting data for your whole team.</div></div></div>
       <div class="grid2"><form class="panel acctbox" id="sjoin"><h3>Join your team</h3><label>Invite code<input type="text" name="code" required autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(invite)}"></label><button class="btn" type="submit">Join</button></form>
-      <form class="panel acctbox" id="snew"><h3>Start a space</h3><label>Team or club name<input type="text" name="name" required maxlength="80" autocomplete="off"></label><button class="btn" type="submit">Create</button></form></div>
+      <form class="panel acctbox" id="snew"><h3>Start a space</h3><p class="muted small">Each team has one space. If a teammate already started yours, ask them for the code and join it.</p><label>Team number<input type="text" name="team" required maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1898R" value="${esc(A.profile().team.split('|')[1] || '')}"></label><label>Team or club name<input type="text" name="name" required maxlength="80" autocomplete="off"></label><button class="btn" type="submit">Create</button></form></div>
       <p class="loss" id="smsg" role="alert"></p>
       <div class="panel" style="max-width:640px"><h3>What gets shared</h3>${shares}<p class="muted small">This includes what you have already saved. Members see your username, and your profile if you make one. You can leave at any time; notes you wrote stay with the team.</p></div>`;
     k.$('#sjoin').addEventListener('submit', (e) => { e.preventDefault(); run(e.submitter || e.target.querySelector('button'), () => A.spaceJoin(e.target.code.value)); });
-    k.$('#snew').addEventListener('submit', (e) => { e.preventDefault(); run(e.submitter || e.target.querySelector('button'), () => A.spaceCreate(e.target.name.value)); });
+    k.$('#snew').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = e.target.elements, team = `ACH|${f.team.value.trim().toUpperCase()}`;
+      if (!k.D.teamKey.has(team)) { k.$('#smsg').textContent = `No Achieve team ${team.slice(4)} this season.`; return; }
+      run(e.submitter || e.target.querySelector('button'), () => A.spaceCreate(f.name.value, team));
+    });
     return;
   }
   const nice = `${s.code.slice(0, 4)}-${s.code.slice(4)}`, link = `${location.origin}${location.pathname}#space-${s.code}`, st = A.state();
@@ -637,7 +644,7 @@ function space(code, _, k) {
   if (!st.at && !st.error) { A.sync(); const wait = setInterval(() => { const now = A.state(); if (location.hash !== '#space') clearInterval(wait); else if (now.at || now.error) { clearInterval(wait); k.rerender(); } }, 400); }
   k.$('#scopy').addEventListener('click', () => k.copyText(link, k.$('#scmsg')));
   k.$('#scode')?.addEventListener('click', (e) => { if (confirm('Make a new code? The old code and link stop working.')) run(e.target, () => A.spaceNewCode()); });
-  k.$('#sleave').addEventListener('click', (e) => { if (confirm(s.members.length === 1 ? 'You are the only member, so leaving deletes this space. You keep your own copy. Leave?' : 'Leave this space? Your notes stay with the team, and you stop seeing theirs.')) run(e.target, () => A.spaceLeave()); });
+  k.$('#sleave').addEventListener('click', (e) => { if (confirm(s.members.length === 1 ? 'You are the only member, so leaving deletes this space. You keep your own copy. Leave?' : 'Leave this space? Your notes stay with the team, and you stop seeing theirs.')) run(e.target, () => A.spaceLeave(), true); });
   view.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', () => { if (confirm(`Remove ${b.dataset.name}? Their notes stay, and the invite code changes.`)) run(b, () => A.spaceRemove(b.dataset.kick)); }));
 }
 
