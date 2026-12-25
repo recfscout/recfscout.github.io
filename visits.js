@@ -4,7 +4,7 @@
    address. page() turns them into plain names such as /app/space. */
 {
 'use strict';
-const CODE = ''; // the first part of the GoatCounter address, such as recfscout for recfscout.goatcounter.com
+const CODE = 'nonotron'; // the first part of the GoatCounter address: nonotron.goatcounter.com
 const SITE = 'recfscout.com';
 const KEY = 'scout.visits';
 
