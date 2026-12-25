@@ -78,6 +78,31 @@ addEventListener('error', (e) => {
   setTimeout(() => location.reload(), 800);
 }, true);
 </script>
+<script>
+// Arriving from the old address: take in the pins and notes that browser had, once. Only that address may hand them over,
+// and nothing already saved here is replaced.
+(() => {
+  if (!location.hash.startsWith('#moved=')) return;
+  let at = '';
+  try {
+    const box = JSON.parse(decodeURIComponent(location.hash.slice(7)));
+    if (/^[\w%.|-]*$/.test(box.at)) at = box.at;
+    if (new URL(document.referrer).origin !== 'https://armaanahluwalia14.github.io' || localStorage.getItem('scout.moved')) return;
+    const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+    for (const [k, raw] of Object.entries(box.data)) {
+      if (!/^(notes|pins|pinlog|streams|cmp|theme|timer|recent|pl\.\d+)$/.test(k)) continue;
+      try {
+        const was = JSON.parse(localStorage.getItem('scout.' + k)), old = JSON.parse(raw);
+        const v = was == null ? old : isObj(was) && isObj(old) && !k.startsWith('pl.') ? { ...old, ...was } : k === 'pins' ? [...new Set([...was, ...old])] : was;
+        localStorage.setItem('scout.' + k, JSON.stringify(v));
+      } catch { /* one damaged entry: skip it */ }
+    }
+    localStorage.setItem('scout.moved', '1');
+  } catch { /* not from the old address, or storage is blocked */ } finally {
+    history.replaceState(history.state, '', '#' + (at || 'home'));
+  }
+})();
+</script>
 <script src="account.js"></script>
 <script src="sync.js"></script>
 <script src="more.js"></script>
