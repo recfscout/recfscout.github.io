@@ -286,14 +286,27 @@ async function load() {
     const row = new Map(list.map((r) => [r.team, r]));
     for (const m of byEvent.get(ev) || []) if (m.scored && m.round === 2 && m.bs != null) for (const [side, us, them] of [[m.red, m.rs, m.bs], [m.blue, m.bs, m.rs]]) for (const t of side) { const r = row.get(t); if (r) r[us > them ? 'w' : us < them ? 'l' : 't']++; }
   }
+  // An event that ends qualifying early may enter the matches left over as 0-0, and RECF then counts a tie for every team.
+  // Those were never played, so take them back out of the records and averages. Only once
+  // eliminations are under way, so qualifying is surely over, and never for leagues, which play over many nights.
+  const cut = new Map();
+  for (const [ev, list] of byEvent) if (events.get(ev)?.kind !== 'league' && list.some((m) => m.round > 2 && m.scored)) for (const div of new Set(list.map((m) => m.div))) {
+    const quals = list.filter((m) => m.div === div && m.round === 2 && m.scored), last = quals.findLastIndex((m) => m.rs || m.bs), rest = quals.slice(last + 1).filter((m) => m.blue.length);
+    if (last < 0 || rest.length < 3) continue;
+    cut.set(ev, [...(cut.get(ev) || []), [quals[last].num, rest[0].num, rest.at(-1).num]]);
+    for (const m of rest) {
+      m.dropped = true;
+      for (const t of m.red.concat(m.blue)) { const r = (rankE.get(ev) || []).find((x) => x.team === t && x.div === div); if (r?.t) { const n = r.w + r.l + r.t; r.t--; if (n > 1) r.avg = (r.avg * n) / (n - 1); } }
+    }
+  }
   const awards = new Map();
   for (const [ev, title, ids] of raw.awards || []) push(awards, ev, { title, teams: ids });
-  D = { raw, events, teams, teamKey, matches, byEvent, byTeam, regsE, regsT, rankE, skillE, skillT, cmp, awards, info: raw.info || {}, generated: raw.generated_at };
+  D = { raw, events, teams, teamKey, matches, byEvent, byTeam, regsE, regsT, rankE, skillE, skillT, cmp, awards, cut, info: raw.info || {}, generated: raw.generated_at };
   $('.site-note').textContent = `Unofficial scouting app. Not affiliated with RECF. Results updated ${fmtWhen(raw.generated_at)}.`;
 }
 
 const isCoop = (m) => m.blue.length === 0 && m.bs == null;
-// Entered as 0-0: the match was never played. RECF counts these quals as ties, so records do too, but they say nothing about skill.
+// Entered as 0-0: the match was never played. RECF counts these quals as ties, so records do too (except the ones load() drops), but they say nothing about skill.
 const unplayed = (m) => m.scored && !isCoop(m) && !m.rs && !m.bs;
 const eventCoop = (evId) => { const ms = (D.byEvent.get(evId) || []).filter((m) => m.scored); return ms.length > 0 && ms.filter(isCoop).length >= ms.length * 0.8; };
 const progCoop = (p) => p === 'ENG' || p === 'ADC' || p === 'PRO';
@@ -418,7 +431,7 @@ function seasonStats() {
     const ts = m.red.concat(m.blue);
     for (const t of ts) { const s = get(t); s.events.add(m.ev); }
     if (isCoop(m)) { for (const t of m.red) get(t).scores.push(m.rs); continue; }
-    if (unplayed(m)) { if (m.round === 2) for (const t of ts) if (!counted(m, t)) get(t).t++; continue; }
+    if (unplayed(m)) { if (m.round === 2 && !m.dropped) for (const t of ts) if (!counted(m, t)) get(t).t++; continue; }
     for (const t of m.red) get(t).scores.push(m.rs);
     for (const t of m.blue) get(t).scores.push(m.bs);
     const res = m.rs > m.bs ? 1 : m.rs < m.bs ? 0 : 0.5;
@@ -847,7 +860,8 @@ function eventRankings(id) {
     ...(coop ? [] : [{ k: 'rec', h: 'W-L-T', n: 1, r: (r) => `${r.w}-${r.l}-${r.t}` }, ...['wp', 'ap', 'sp'].filter(has).map((x) => ({ k: x, h: x.toUpperCase(), n: 1, hide: 1, r: (r) => r[x] }))]),
     { k: 'avg', h: 'Avg pts', n: 1, r: (r) => fmt1(r.avg) },
   ];
-  return `<div class="panel">${table(cols, rs)}</div>`;
+  const cuts = D.cut.get(id), note = cuts ? `<p class="muted small">Qualifying ended early, after ${cuts.map((c) => `Q${c[0]}`).join(' and ')}. ${cuts.map((c) => `Q${c[1]} to Q${c[2]}`).join(' and ')} were entered as 0–0 but never played, so the ties RECF lists for them are left out here. Places are RECF's own.</p>` : '';
+  return `<div class="panel">${note}${table(cols, rs)}</div>`;
 }
 
 const isAhead = (m) => lastDay(D.events.get(m.ev) || { start: '' }) >= TODAY || (goodTime(m) && dayOf(m) >= TODAY);
