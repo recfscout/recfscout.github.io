@@ -70,9 +70,9 @@ function picker(k) {
   const today = new Date().toLocaleDateString('en-CA');
   const onNow = (e) => e.start <= today && k.lastDay(e) >= today && linksOf(k, e).length;
   const events = [...D.events.values()].filter((e) => e.start && (schedule(k, e.id).length || D.info[e.id]?.k?.length || onNow(e))).sort((a, b) => (a.start > b.start ? -1 : 1));
-  const row = (e) => `<a class="ev" href="#jumper-${e.id}"><b>${esc(e.name)}</b><span class="meta">${typeTag(e)} <span>${esc(place(e))}</span>${playable(k, e).length ? `<span class="pill on">${onlyClips(k, e) ? 'Match videos' : D.info[e.id]?.k?.length ? 'Match times ready' : 'Has a stream'}</span>` : linksOf(k, e).length ? '<span class="pill">Opens on YouTube</span>' : ''}</span><time>${esc(k.fmtRange(e))}</time></a>`;
+  const row = (e) => `<a class="ev" href="#jumper-${e.id}"><b>${esc(e.name)}</b><span class="meta">${e.qual === 'Qualifying Event' ? '' : typeTag(e)} <span>${esc(place(e))}</span>${playable(k, e).length ? `<span class="pill on">${onlyClips(k, e) ? 'Match videos' : D.info[e.id]?.k?.length ? 'Match times ready' : 'Has a stream'}</span>` : linksOf(k, e).length ? '<span class="pill">Opens on YouTube</span>' : ''}</span><time>${esc(k.fmtRange(e))}</time></a>`;
   view.innerHTML = `
-    <div class="head"><div><h1>Jumper</h1><div class="sub">Watch an event's livestream or match videos and skip straight to a match.</div></div></div>
+    <div class="head"><div><h1>Livestream jumper</h1><div class="sub">Watch an event's livestream or match videos and skip straight to a match.</div></div></div>
     <input type="search" id="jq" class="wide" placeholder="Find an event, city or state" aria-label="Find an event">
     <div class="panel"><h3 id="jh"></h3><div class="list" id="jlist"></div></div>`;
   let most = 40;
@@ -107,7 +107,7 @@ function jumper(evArg, matchArg, k) {
   const mine = Object.values(k.store.get('notes', {})).filter((n) => n.star && here0.has(n.number)).map((n) => n.number).slice(0, 4);
   let q = '', kind = '', last = asked >= 0 ? asked : null, spots = [];
   view.innerHTML = `
-    <div class="head"><div><div class="sub" style="margin:0 0 8px"><a href="#jumper">All streams</a></div><h1>${esc(e.name)}</h1><div class="sub">${esc(k.fmtRange(e, { month: 'short', day: 'numeric', year: 'numeric' }))} · <a href="#event-${e.id}">Event page</a></div></div></div>
+    <div class="head"><div><h1>${esc(e.name)}</h1><div class="sub">${esc(k.fmtRange(e, { month: 'short', day: 'numeric', year: 'numeric' }))} · <a href="#event-${e.id}">Event page</a></div></div></div>
     <div class="jcols"><div class="jleft"><div class="jstick">
       <div class="player" id="player"></div>
       <div class="nudge" id="nudge"><button type="button" data-n="-60">−1m</button><button type="button" data-n="-30">−30s</button><button type="button" data-n="-10">−10s</button><button type="button" data-n="-5">−5s</button><button type="button" id="jpp" aria-label="Play or pause">⏯</button><button type="button" data-n="5">+5s</button><button type="button" data-n="10">+10s</button><button type="button" data-n="30">+30s</button><button type="button" data-n="60">+1m</button></div>
@@ -417,7 +417,7 @@ function teams(a, b, k) {
     const q = tf.q.trim().toLowerCase(), tight = q.replace(/[\s-]/g, ''), grade = grades.includes(k.grade) ? k.grade : '';
     const rows = all.filter((t) => (!grade || t.grade === grade) && (!tf.region || t.region === tf.region) && (!q || t.number.toLowerCase().startsWith(tight) || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q)));
     k.$('#tcount').textContent = `${rows.length.toLocaleString()} ${rows.length === 1 ? 'team' : 'teams'}`;
-    k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${esc(t.number)}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span><em>Skills<i>${s.skills || '–'}</i></em></a>`; }).join('') || '<div class="empty">No teams match.</div>')
+    k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${esc(t.number)}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span>${s.skills ? `<em>Skills<i>${s.skills}</i></em>` : ''}</a>`; }).join('') || '<div class="empty">No teams match.</div>')
       + (rows.length > tf.n ? '<button type="button" class="btn ghost more" id="tmore">Show more</button>' : '');
     k.$('#tmore')?.addEventListener('click', () => { tf.n += 60; draw(); });
   };
@@ -496,54 +496,24 @@ setInterval(sayHere, 60000);
 document.addEventListener('visibilitychange', sayHere);
 setTimeout(sayHere, 1500); // after the page itself has loaded
 
-// ------------------------------------------------------------------ tools: match timer (the calculator and whiteboard are in score.js)
-let clockRun = null, audio = null;
-function beep(n) {
-  try { for (let i = 0; i < n; i++) { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 880; g.gain.value = 0.2; o.connect(g).connect(audio.destination); o.start(audio.currentTime + i * 0.28); o.stop(audio.currentTime + i * 0.28 + 0.18); } } catch { /* no sound */ }
-}
+// ------------------------------------------------------------------ tools
+const TOOLS = {
+  'tools-score': ['Score calculator', 'Add up a Pinnacle match or solo run'],
+  'tools-board': ['Whiteboard', 'Draw a strategy on the field'],
+  predict: ['Match predictor', 'See who is likely to win'],
+  compare: ['Compare teams', 'Up to four side by side'],
+  jumper: ['Livestream jumper', 'Skip a stream to any match'],
+  notes: ['My notes', 'Teams you pinned or rated'],
+  space: ['Team space', 'Share scouting with your team'],
+  insights: ['Season insights', 'The season in numbers'],
+};
+// The icons are the menu's own.
+const tiles = (keys = Object.keys(TOOLS), about = false) => `<div class="tiles${about ? ' about-each' : ''}">${keys.map((x) => `<a href="#${x}">${document.querySelector(`.sheet a[href="#${x}"] svg`)?.outerHTML || ''}<span><b>${TOOLS[x][0]}</b>${about ? `<small>${TOOLS[x][1]}</small>` : ''}</span></a>`).join('')}</div>`;
 function tools(a, b, k) {
-  const { view } = k;
-  k.setNav('tools');
-  clearInterval(clockRun); clockRun = null;
-  let length = k.store.get('timer', 120), left = length;
-  const show = () => { const el = k.$('#tclock'); if (el) el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; const s = k.$('#tgo'); if (s) s.textContent = clockRun ? 'Pause' : 'Start'; };
-  view.innerHTML = `
-    <div class="head"><div><h1>Tools</h1></div></div>
-    <div class="grid2 even">
-      <div class="stackv"><div class="panel"><h3>Match timer</h3>
-        <div class="tclock" id="tclock"></div>
-        <div class="chips" id="tlen">${[15, 60, 105, 120].map((s) => `<button type="button" class="chip" data-s="${s}" aria-pressed="${s === length}">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</button>`).join('')}</div>
-        <div class="qrow"><button type="button" class="btn" id="tgo"></button><button type="button" class="btn ghost" id="treset">Reset</button></div></div>
-      ${window.scoutScore.html}</div>
-      ${window.scoutScore.boardHtml}
-    </div>`;
-  show();
-  const stop = () => { clearInterval(clockRun); clockRun = null; };
-  k.$('#tgo').addEventListener('click', () => {
-    if (clockRun) { stop(); return show(); }
-    audio ||= window.AudioContext && new AudioContext(); audio?.resume();
-    if (left <= 0) left = length;
-    let end = Date.now() + left * 1000;
-    clockRun = setInterval(() => {
-      if (!k.$('#tclock')) return stop();
-      const now = Math.max(0, Math.round((end - Date.now()) / 1000));
-      if (now === left) return;
-      left = now;
-      if (left === 0) { stop(); beep(3); }
-      show();
-    }, 200);
-    beep(1); show();
-  });
-  k.$('#treset').addEventListener('click', () => { stop(); left = length; show(); });
-  k.$('#tlen').addEventListener('click', (ev) => {
-    const s = +ev.target.dataset.s; if (!s) return;
-    stop(); length = left = s; k.store.set('timer', s);
-    k.$('#tlen').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === ev.target)); show();
-  });
-
-  window.scoutScore.mount(k);
-  // #tools-score and #tools-board go straight to that part.
-  if (a) k.$({ score: '#tscore', board: '#tboard' }[a])?.scrollIntoView();
+  const one = a === 'score' || a === 'board';
+  k.setNav(one ? `tools-${a}` : 'tools');
+  k.view.innerHTML = `<div class="head"><div><h1>${one ? TOOLS[`tools-${a}`][0] : 'Tools'}</h1></div></div>${one ? '<div id="tool"></div>' : tiles(undefined, true)}`;
+  if (one) window.scoutScore[a](k, k.$('#tool'));
 }
 
 // ------------------------------------------------------------------ event info and awards
@@ -638,5 +608,5 @@ function timed(id, k) {
   return (m) => have.has(key(m));
 }
 
-window.scoutMore = { slug, timed, allTimed: (id, k) => { const e = k.D.events.get(id); return !!e && allTimed(k, e); }, onlyClips: (id, k) => { const e = k.D.events.get(id); return !!e && onlyClips(k, e); }, hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools, space }, info, awards, player: () => (ready ? player : null) };
+window.scoutMore = { slug, timed, allTimed: (id, k) => { const e = k.D.events.get(id); return !!e && allTimed(k, e); }, onlyClips: (id, k) => { const e = k.D.events.get(id); return !!e && onlyClips(k, e); }, hasVideo: (id, k) => { const e = k.D.events.get(id); return !!e && playable(k, e).length > 0; }, pages: { jumper, teams, insights, tools, space }, info, awards, player: () => (ready ? player : null), tiles };
 }

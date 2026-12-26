@@ -213,7 +213,8 @@ h1[tabindex],main[tabindex]{outline:none}
 svg text{font:11px "Chakra Petch",sans-serif;fill:var(--faint);paint-order:stroke;stroke:var(--card);stroke-width:4px}
 
 /* lists, tabs */
-.evrow{display:flex;gap:8px;align-items:baseline;padding:4px 0;text-decoration:none;flex-wrap:wrap}
+.evrow{display:grid;grid-template-columns:7em minmax(0,1fr) auto;gap:8px;align-items:baseline;padding:7px 0;text-decoration:none;border-top:1px solid var(--line)}
+.evrow:hover b{color:var(--acc)}.evrow time,.evrow small{color:var(--mute);font-size:12px}.evrow small{display:block}
 .evrow b{font-weight:600}
 .tabs{display:flex;flex-wrap:nowrap;column-gap:20px;scrollbar-width:none;border-bottom:1px solid var(--line);margin:4px 0 16px;overflow-x:auto;overflow-y:hidden}
 .tabs button,.tabs a{border:0;background:none;padding:9px 0;font-weight:600;color:var(--mute);border-bottom:2px solid transparent;margin-bottom:-1px;cursor:pointer;white-space:nowrap;text-decoration:none}
@@ -258,8 +259,8 @@ details[open] summary::before{content:"▾"}
 @media(max-width:860px){
   .links{position:fixed;z-index:20;left:10px;right:10px;bottom:calc(10px + env(safe-area-inset-bottom,0px));margin:0;padding:7px;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:18px;box-shadow:0 10px 30px rgb(0 0 0/.35)}
   .links svg{display:block;width:24px;height:24px}
-  .links span{display:none}
-  .links a{flex:1;justify-content:center;padding:12px 0;border:1px solid transparent;border-radius:12px}
+  .links span{font-size:11px;line-height:1.1}
+  .links a{flex:1;min-width:0;flex-direction:column;gap:3px;justify-content:center;padding:7px 0;border:1px solid transparent;border-radius:12px}
   .links a[aria-current=page]{border-color:var(--line)}
   .toast{bottom:calc(96px + env(safe-area-inset-bottom,0px))}
   body{padding-bottom:calc(86px + env(safe-area-inset-bottom,0px))}
@@ -329,7 +330,7 @@ a.pin{align-items:center;text-decoration:none}
 .watch{display:inline-block;margin-left:6px;padding:0 5px;text-decoration:none;color:var(--acc);font-size:11px}
 
 /* tools, info, awards */
-.tclock{font-size:clamp(64px,18vw,96px);font-weight:700;text-align:center;line-height:1.1;font-variant-numeric:tabular-nums;margin-bottom:8px}
+
 .info{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin:0 0 14px}
 .info dt{color:var(--mute)}
 .info dd{margin:0;overflow-wrap:anywhere}
@@ -483,7 +484,7 @@ a.pin{align-items:center;text-decoration:none}
 @media(max-width:480px){.boards{display:flex}.boards a{flex:1 1 auto;padding-inline:4px;text-align:center}}
 
 /* scoreboard figures */
-td.n,.cal b,.evt .nt b,.tclock,.trow b,.trow i,.lead>i,.nudge button,.jrow .btn,.chip small,.pli::before,.mtime,.sktop strong,.skn,.skwho b,.mday b,.mday small{font-family:var(--num)}
+td.n,.cal b,.evt .nt b,.trow b,.trow i,.lead>i,.nudge button,.jrow .btn,.chip small,.pli::before,.mtime,.sktop strong,.skn,.skwho b,.mday b,.mday small{font-family:var(--num)}
 
 /* month calendar */
 .mhead{display:flex;align-items:center;gap:6px;margin-bottom:12px}
@@ -531,8 +532,6 @@ td.n,.cal b,.evt .nt b,.tclock,.trow b,.trow i,.lead>i,.nudge button,.jrow .btn,
 #visits .btn{display:block;margin-top:10px}
 
 /* score calculator and whiteboard (score.js) */
-.stackv{display:grid;gap:16px;min-width:0;align-content:start}
-#tscore,#tboard{scroll-margin-top:80px;min-width:0}
 #calc{display:grid;gap:12px}
 #calc p{margin:0}
 .pfield{display:block;width:100%;height:auto}
@@ -583,3 +582,32 @@ td.n,.cal b,.evt .nt b,.tclock,.trow b,.trow i,.lead>i,.nudge button,.jrow .btn,
 .bot.r{background:#c41f28}.bot.b{background:#1778ad}
 .ink{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:6px;border:1px solid #8888;vertical-align:-1px}
 @media(max-width:420px){.crps{grid-template-columns:1fr}.cgoal{min-width:40px;height:40px;font-size:13px;gap:3px;padding:0 3px!important}.cgoal b+b::before{margin-right:3px}}
+
+/* getting around: the link back, the menu's groups and the tool tiles */
+.crumb{display:block;max-width:1200px;margin:0 auto -8px;padding:14px max(14px,env(safe-area-inset-left,0px)) 0;color:var(--mute);font-weight:500;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.crumb[hidden]{display:none}
+.crumb::before{content:"‹";margin-right:7px;font-size:18px;line-height:1}
+.crumb:hover{color:var(--ink)}
+.sheet h2{margin:14px 10px 4px;font-size:12px;font-weight:600;color:var(--faint);letter-spacing:0}
+.sheethead+h2{margin-top:0}
+.tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;width:min(560px,100%);text-align:left}
+.tiles a{display:flex;align-items:center;gap:12px;padding:14px;border-radius:14px;background:var(--card);text-decoration:none;min-width:0}
+.tiles a:hover{background:var(--soft)}
+.tiles svg{width:22px;height:22px;flex:none;fill:none;stroke:var(--acc);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tiles b{display:block;font-weight:600;line-height:1.25}
+.tiles small{display:block;margin-top:2px;color:var(--mute);font-size:12.5px;line-height:1.35}
+.about-each{grid-template-columns:repeat(auto-fill,minmax(min(260px,100%),1fr));width:100%}
+.about-each a{padding:18px 16px}
+@media(max-width:400px){.welcome .tiles a{padding:12px 10px;gap:9px;font-size:13px}}
+.proscons.one{grid-template-columns:1fr}
+@media(min-width:900px){.proscons.one ul{columns:2;column-gap:32px}}
+details.panel>summary{cursor:pointer}details.panel[open]>summary{margin-bottom:10px}
+#tool{max-width:760px}#tscore>.seg{margin-bottom:12px}
+td>.tl:only-child{display:block}
+@media(max-width:600px){.about-each a{padding:12px 14px}}
+@media(min-width:1000px){
+  #tool:has(#calc){max-width:none}
+  #calc{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:24px}
+  #calc>*{grid-column:2}#calc>.cmap{grid-column:1;grid-row:1/span 9;align-self:start}
+}
+td>a[href^="#event-"]{display:block}

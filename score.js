@@ -1,4 +1,4 @@
-/* The Pinnacle field (RECF Achieve, 2026-27), a score calculator and a whiteboard, all on the Tools page.
+/* The Pinnacle field (RECF Achieve, 2026-27), a score calculator and a whiteboard: #tools-score and #tools-board.
    Points follow the official game manual 3.0, sections 3.1, 5.1 and 5.5: games.recf.org/achieve/3.0
    Positions are inches from the field's top left corner, seen with the head referee at the top and the audience at the
    bottom, as in the manual's figures. The field is our own drawing: RECF's pictures are copyrighted. */
@@ -92,11 +92,10 @@ const put = (x, y) => `left:${pct(x)};top:${pct(y)}`;
 
 // ------------------------------------------------------------------ calculator
 const COLOR = { r: 'Red', b: 'Blue', y: 'Yellow' }, NEXT = { y: 'r', r: 'b', b: 'y' };
-const html = `
-  <div class="panel" id="tscore"><div class="bar-row"><h3>Score calculator</h3><div class="seg" id="cmode"><button type="button" data-m="match">Alliance match</button><button type="button" data-m="solo">Solo match</button></div></div><div id="calc"></div></div>`;
+const calcHtml = `
+  <div class="panel" id="tscore"><div class="seg" id="cmode"><button type="button" data-m="match">Alliance match</button><button type="button" data-m="solo">Solo match</button></div><div id="calc"></div></div>`;
 const boardHtml = `
-  <div class="panel" id="tboard"><div class="bar-row"><h3>Whiteboard</h3><div class="seg" id="wset"><button type="button" data-w="match">Alliance match</button><button type="button" data-w="solo">Solo match</button></div></div>
-    <div class="chips" id="wpen"></div>
+  <div class="panel" id="tboard"><div class="bar-row"><div class="chips" id="wpen"></div><div class="seg" id="wset"><button type="button" data-w="match">Alliance match</button><button type="button" data-w="solo">Solo match</button></div></div>
     <div class="wb" id="wb"><div id="wfield"></div><canvas id="board" width="1248" height="1248" aria-label="Field to draw a strategy on"></canvas><div id="wbots"></div></div>
     <p class="muted small" id="whelp"></p></div>`;
 
@@ -212,5 +211,5 @@ function whiteboard(k) {
   redraw(); show();
 }
 
-globalThis.scoutScore = { GOALS, clean, goalMatch, goalSolo, match, solo, field, html, boardHtml, mount(k) { calculator(k); whiteboard(k); } };
+globalThis.scoutScore = { GOALS, clean, goalMatch, goalSolo, match, solo, field, score(k, el) { el.innerHTML = calcHtml; calculator(k); }, board(k, el) { el.innerHTML = boardHtml; whiteboard(k); } };
 }
