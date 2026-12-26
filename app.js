@@ -222,7 +222,7 @@ document.addEventListener('pointerdown', () => { if (watched()) { const Audio = 
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && watched()) { keepAwake(); checkQueue(); } });
 window.addEventListener('online', checkQueue);
 
-function queuePanel(ev) {
+function queuePanel(ev, team = '') {
   const e = D.events.get(ev), w = watched();
   if (!e) return '';
   if (!watching(ev)) {
@@ -230,7 +230,7 @@ function queuePanel(ev) {
     const mine = (D.regsE.get(ev) || []).map((t) => D.teams.get(t)).find((t) => t && starred(t));
     return `<h3>Queue alert</h3><p class="muted small">Get told to go queue when your match is ${QUEUE_AHEAD} quals away.</p>
       ${lost ? '<p class="loss small">Your alert lost track of the team. Turn it on again with your team number.</p>' : ''}
-      <div class="qrow"><input type="text" id="qteam" placeholder="Team number" aria-label="Team number" autocapitalize="characters" value="${esc(mine?.number || ((D.regsE.get(ev) || []).includes(myTeam()?.id) ? myTeam().number : ''))}"><button type="button" class="btn" data-act="qon" data-ev="${ev}">Turn on</button>${lost ? '<button type="button" class="btn ghost" data-act="qoff">Turn off</button>' : ''}</div>
+      <div class="qrow"><input type="text" id="qteam" placeholder="Team number" aria-label="Team number" autocapitalize="characters" value="${esc(team || mine?.number || ((D.regsE.get(ev) || []).includes(myTeam()?.id) ? myTeam().number : ''))}"><button type="button" class="btn" data-act="qon" data-ev="${ev}">Turn on</button>${lost ? '<button type="button" class="btn ghost" data-act="qoff">Turn off</button>' : ''}</div>
       <p class="loss small" id="qerr"></p>`;
   }
   const regs = D.regsE.get(ev) || [], s = qStatus;
@@ -250,9 +250,9 @@ function queuePanel(ev) {
 function drawQueue() {
   const box = $('#qpanel');
   // Someone typing a team number keeps what they typed.
-  if (box && (watching(+box.dataset.ev) || document.activeElement?.id !== 'qteam')) box.innerHTML = queuePanel(+box.dataset.ev);
+  if (box && (watching(+box.dataset.ev) || document.activeElement?.id !== 'qteam')) box.innerHTML = queuePanel(+box.dataset.ev, box.dataset.team);
 }
-const queueBox = (ev) => `<div class="panel qpanel" id="qpanel" data-ev="${ev}">${queuePanel(ev)}</div>`;
+const queueBox = (ev, team = '') => `<div class="panel qpanel" id="qpanel" data-ev="${ev}" data-team="${esc(team)}">${queuePanel(ev, team)}</div>`;
 
 // ------------------------------------------------------------------ live results
 // The published results can be hours old. While someone looks at an event that is on, or at a team playing in one, the app
@@ -373,6 +373,7 @@ function freshen() {
   const box = $('#mbody'), next = $('#nextup');
   if (box) renderMatches(+box.dataset.ev);
   if (next) next.innerHTML = nextUp(+next.dataset.team);
+  drawToday();
 }
 async function pump() {
   clearTimeout(liveTimer);
@@ -390,7 +391,7 @@ async function pump() {
   }
   liveBusy = false;
   // Trouble with drawing must not end the checking.
-  try { if ((news || undrawn) && following.length) freshen(); drawLive(); } catch (err) { console.error(err); }
+  try { if ((news || undrawn) && following.length) freshen(); else drawToday(); drawLive(); } catch (err) { console.error(err); }
   clearTimeout(liveTimer);
   if (following.length) liveTimer = setTimeout(pump, Math.max(1000, Math.min(...following.map(liveWait))));
 }
@@ -794,8 +795,8 @@ const saveUI = () => store.set('ui', UI);
 let charts = [];
 
 // Marks where you are in the menus, and puts a way back above every page that isn't one of the five main ones.
-const NAMES = { home: 'Home', events: 'Events', teams: 'Teams', rankings: 'Rankings', skills: 'Skills', regions: 'Regions', insights: 'Insights', jumper: 'Jumper', predict: 'Match predictor', compare: 'Compare', tools: 'Tools', notes: 'My notes', space: 'Team space', account: 'Account' };
-const PARENT = { event: 'events', team: 'teams', region: 'regions', insights: 'tools', jumper: 'tools', predict: 'tools', compare: 'tools', notes: 'tools', space: 'tools' };
+const NAMES = { home: 'Home', events: 'Events', teams: 'Teams', rankings: 'Rankings', skills: 'Skills', regions: 'Regions', insights: 'Insights', today: 'Tournament mode', jumper: 'Jumper', predict: 'Match predictor', compare: 'Compare', tools: 'Tools', notes: 'My notes', space: 'Team space', account: 'Account' };
+const PARENT = { event: 'events', team: 'teams', region: 'regions', insights: 'tools', today: 'tools', jumper: 'tools', predict: 'tools', compare: 'tools', notes: 'tools', space: 'tools' };
 const pageAt = (hash) => { const [name, a] = (hash || '#home').slice(1).split('-'); return ['event', 'team', 'jumper', 'tools'].includes(name) && a ? `${name}-${a}` : name; };
 let cameFrom = null; // the page a link was followed from, for team and event pages
 function setNav(name) {
@@ -919,14 +920,15 @@ function viewHome() {
       <a class="small muted" href="#account">${user ? (mine ? 'Edit profile' : 'Add your team') : 'Sign in to keep your pins'}</a>
       <h1>${hello ? `Ready to scout, ${esc(hello)}` : 'Ready to scout'}</h1>
       <div class="search"><input id="hsearch" type="search" placeholder="Search teams or events" autocomplete="off" aria-label="Search teams and events"><div class="sres" hidden></div></div>
+      ${todayLine(mine)}
       ${window.scoutMore.tiles(['tools-score', 'tools-board', 'predict', 'jumper'])}
     </section>
     ${D.events.has(watched()?.ev) ? queueBox(watched().ev) : ''}
     <div class="homecol">
       ${installCard()}
       ${recent ? `<details class="panel" ${UI.recentOpen ? 'open' : ''} id="recent"><summary><b>Recent</b></summary>${recent}</details>` : ''}
-      ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}${todayLine(mine)}${myProfile().team ? '' : '<button type="button" class="linkbtn small" data-act="unteam">Change team</button>'}</div>`
-        : '<form class="panel" id="tform"><h3>What\'s your team number?</h3><div class="qrow"><input type="text" name="team" maxlength="10" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1898R" aria-label="Team number"><button class="btn">Follow</button></div><p class="small muted" id="tmsg" role="status">Its results and next event stay here on Home.</p></form>'}
+      ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}${myProfile().team ? '' : '<button type="button" class="linkbtn small" data-act="unteam">Change team</button>'}</div>`
+        : teamForm('Its results and next event stay here on Home.')}
       <div class="panel"><h3>Favorites</h3>${teams.filter((t) => t !== mine).map(teamRow).join('')}${events.map(eventRow).join('') || (teams.length ? '' : '<p class="muted small">★ Star a team or event to pin it here.</p>')}</div>
       <div class="panel"><h3>World skills rankings</h3>${skillsBoard('ACH', '').slice(0, 3).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${skillCell(r.tot, r.dr, r.pr)}</b></div>`).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">All rankings</a></div>
       <div class="panel"><h3>Upcoming</h3><div class="chips">${Object.entries(sets).map(([k, [l]]) => `<button class="chip" data-act="hometab" data-v="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>
@@ -936,10 +938,10 @@ function viewHome() {
   bindSearch($('#hsearch'));
 }
 const isHome = () => (location.hash.slice(1) || 'home') === 'home';
-// On the day of an event, one tap to your team's matches there.
+// On the day of an event, one tap to tournament mode.
 function todayLine(t) {
-  const e = (D.regsT.get(t.id) || []).map((id) => D.events.get(id)).find((x) => x && x.start <= TODAY && until(x) >= TODAY && !cancelled(x));
-  return e ? `<a class="btn today" href="#event-${e.id}">${e.start === until(e) ? 'Today' : 'On now'}: ${esc(e.name)}</a>` : '';
+  const e = t && eventToday(t.id);
+  return e ? `<a class="btn today" href="#today">Tournament mode: ${esc(e.name)}</a>` : '';
 }
 // Saving the app to the phone. Android browsers offer a button for it; on iPhone people have to do it themselves.
 let installAsk = null;
@@ -1173,6 +1175,7 @@ function viewEvent(id, tab) {
     ${champs.map((c) => `<div class="champ">Champions${champs.length > 1 ? ' · division ' + c.div : ''} ${c.teams.length ? c.teams.map((t) => teamLink(t, { name: false })).join(' ') : '<span>not decided</span>'}<small>${esc(c.detail)}</small></div>`).join('')}
     ${watched()?.ev === id || onNow(e, champs) ? queueBox(id) : e.start > dayFrom(1) && !cancelled(e) ? '<p class="muted small">Queue alerts can be turned on here the day before the event.</p>' : ''}
     ${liveTag(id)}
+    ${myTeam() && regs.includes(myTeam().id) && playsToday(e, myTeam().id) ? todayLink(e, myTeam(), `Tournament mode for ${esc(myTeam().number)}`) : ''}
     <div class="tabs" role="tablist" aria-label="Event pages">${tabs.map(([k, l]) => `<button role="tab" data-act="evt" data-ev="${id}" data-v="${k}" aria-selected="${tab === k}">${esc(l)}</button>`).join('')}</div>
     ${['teams', 'rankings', 'skills', 'preview'].includes(tab) ? `<div class="chips">${grade.html}</div>` : ''}
     <div id="evbody"></div>`;
@@ -1464,9 +1467,106 @@ function nextUp(id) {
     }
     const duels = ms.filter((m) => !isCoop(m) && guess(m)), good = duels.filter((m) => { const { p } = guess(m); return (m.red.includes(id) ? p : 1 - p) >= 0.505; }).length;
     return `<div class="panel">${at}${liveTag(e.id)}${matchTable(ms, [id], id)}
+      ${playsToday(e, id) ? todayLink(e, D.teams.get(id), 'Open tournament mode') : ''}
       <p class="muted small" style="margin:10px 0 0">${duels.length > 1 ? `Favored in ${good} of ${duels.length}. ` : ''}${PREDICTED()} <a href="#event-${e.id}-matches">See the full schedule</a></p></div>`;
   }).join('');
 }
+// ---- Tournament mode: what a team needs at the event it is at, on one screen. #today is your team at its event of today;
+// #today-95-1898R is any team at any event.
+const playsToday = (e, id) => !!e?.start && !cancelled(e) && e.start <= TODAY && (until(e) >= TODAY || (D.byTeam.get(id) || []).some((m) => m.ev === e.id && goodTime(m) && dayOf(m) === TODAY));
+function eventToday(id) {
+  const on = [...new Set(D.regsT.get(id) || [])].map((ev) => D.events.get(ev)).filter((e) => playsToday(e, id));
+  const left = (e) => [...coming(e.id)].some((m) => m.red.includes(id) || m.blue.includes(id));
+  return on.find(left) || on.sort((a, b) => (a.start > b.start ? -1 : 1))[0] || null;
+}
+// The team's next match at an event, how many qualification matches are played before it, and when it will likely start.
+function nextFor(ev, id) {
+  const still = coming(ev), stage = (m) => ROUND_ORDER[m.round] ?? 2, first = [...still].find((m) => m.red.includes(id) || m.blue.includes(id));
+  if (!first) return null;
+  const ms = (D.byEvent.get(ev) || []).filter((m) => m.div === first.div && m.round !== 1).sort((x, y) => stage(x) - stage(y) || x.num - y.num || x.inst - y.inst);
+  const last = ms.findLastIndex((m) => m.scored), mine = ms.filter((m) => still.has(m) && (m.red.includes(id) || m.blue.includes(id)));
+  const m = mine.find((x) => ms.indexOf(x) > last) || mine[0], late = lateness(ev), at = goodTime(m) ? Date.parse(m.time + 'Z') : null;
+  return { m, mine, red: m.red.includes(id), started: last >= 0, ahead: m.round === 2 ? Math.max(0, ms.indexOf(m) - last - 1) : null, up: upNext(ev).includes(m), at, late: at && dayOf(m) === TODAY ? late : 0 };
+}
+function todayTeam(t, ev) {
+  const x = D.teams.get(t), r = (D.rankE.get(ev) || []).find((k) => k.team === t), s = stat(t), n = noteOf(x);
+  const facts = [r ? `#${r.rank} here` : '', r ? `${r.w}-${r.l}-${r.t}` : '', s.rating != null ? `${ratingLabel(x.prog)} ${fmt1(s.rating)}` : s.games ? '' : 'First event this season'].filter(Boolean).join(' · ');
+  const said = n ? [strings(n.tags).join(', '), n.text].filter(Boolean).join('. ') : '';
+  return `<a class="tdt" href="#team-${esc(x.number)}"><span><b class="tm">${esc(x.number)}</b> ${esc(x.name || '')}</span><small>${esc(facts)}</small>${said ? `<small class="said">${esc(said)}</small>` : ''}</a>`;
+}
+function todayNow(ev, id) {
+  const e = D.events.get(ev), t = D.teams.get(id);
+  if (!e || !t) return '';
+  const n = nextFor(ev, id), all = (D.byEvent.get(ev) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length)), mine = all.filter((m) => m.red.includes(id) || m.blue.includes(id));
+  const rows = D.rankE.get(ev) || [], r = rows.find((x) => x.team === id), sk = (D.skillE.get(ev) || []).find((x) => x.team === id);
+  let top;
+  if (n) {
+    const { m, red } = n, us = red ? m.red : m.blue, them = red ? m.blue : m.red, est = guess(m), queue = n.started && n.ahead != null && n.ahead <= QUEUE_AHEAD;
+    const wait = n.ahead == null ? (n.up ? 'Up next' : 'Coming up') : n.ahead ? `${queue ? 'Go queue, ' : ''}${count(n.ahead, 'match', 'matches')} before yours` : n.started ? 'Go queue, you\'re up next' : 'First match of the event';
+    const team = (x) => D.teams.has(x) && x !== id;
+    top = `<section class="panel tday" aria-label="Next match">
+      <p class="tdwait${queue || n.up ? ' go' : ''}">${esc(wait)}</p>
+      <div class="tdmain"><div><b>${esc(matchName(m))}</b><span>${m.round === 2 ? 'Next match' : esc({ 6: 'Round of 16', 3: 'Quarterfinal', 4: 'Semifinal', 5: 'Final' }[m.round] || 'Next match')}</span></div>
+        ${n.at ? `<div><b>${esc(fmtTime(n.at + n.late * 60000))}</b><span>${dayOf(m) !== TODAY ? esc(fmtDate(dayOf(m))) : n.late ? `Likely start, planned ${esc(fmtTime(n.at))}` : 'Planned start'}</span></div>` : ''}
+        ${m.field ? `<div><b>${esc(m.field)}</b><span>Field</span></div>` : ''}</div>
+      <div class="tdsides"><div class="tds ${red ? 'red' : 'blue'}"><h3>You're ${red ? 'red' : 'blue'}${us.some(team) ? ', with' : ''}</h3>${us.filter(team).map((x) => todayTeam(x, ev)).join('')}</div>
+        ${them.length ? `<div class="tds ${red ? 'blue' : 'red'}"><h3>Against ${red ? 'blue' : 'red'}</h3>${them.filter(team).map((x) => todayTeam(x, ev)).join('')}</div>` : ''}</div>
+      ${est && !isCoop(m) ? `<p class="tdodds"><b class="${(red ? est.p : 1 - est.p) >= 0.495 ? 'win' : 'loss'}">${pct(red ? est.p : 1 - est.p)}</b> chance to win. Predicted score ${fmt0(red ? est.rs : est.bs)}–${fmt0(red ? est.bs : est.rs)}.</p>` : ''}</section>`;
+  } else {
+    const quals = [...coming(ev)].filter((m) => m.round === 2).length, elims = all.some((m) => m.round !== 2), won = crowned(ev).some((c) => c.teams.includes(id));
+    const [h, p] = won ? ['Champions!', `${t.number} won this event.`]
+      : lastDay(e) < TODAY ? ['This event is over', mine.length ? 'Here is how it went.' : `No matches of ${t.number} were published.`]
+      : eventType(e) === 'skills' ? ['Skills only', 'This event has no matches. Skills scores show here as RECF gets them.']
+      : !all.length ? ['No match schedule yet', 'Once RECF has it, your next match shows here.']
+      : !mine.length ? ['Not in the schedule', `${t.number} isn't in this event's matches. Check the team number.`]
+      : quals ? ['Your qualification matches are done', `${count(quals, 'match', 'matches')} left before alliance selection.`]
+      : !elims ? ['Qualifying is done', 'Alliance selection comes next.'] : ['Your matches are done', 'No more matches are scheduled for you here.'];
+    top = `<section class="panel tday"><h2>${esc(h)}</h2><p class="muted">${esc(p)}</p></section>`;
+  }
+  return `${top}<div class="figs">
+    ${fig(r ? `#${r.rank}` : '–', r ? `rank of ${rows.filter((x) => x.div === r.div).length}` : 'rank')}
+    ${eventCoop(ev) ? '' : fig(r ? `${r.w}-${r.l}-${r.t}` : '–', 'qualification record')}
+    ${fig(r?.avg ? fmt1(r.avg) : '–', 'average score')}
+    ${fig(sk?.tot || '–', 'skills here', sk?.tot ? skillParts(sk.dr, sk.pr) : '')}</div>`;
+}
+function todayMatches(ev, id) {
+  const n = nextFor(ev, id), rest = (n?.mine || []).filter((m) => m !== n.m), done = (D.byTeam.get(id) || []).filter((m) => m.ev === ev && m.round !== 1 && m.scored).reverse();
+  return `${rest.length ? `<div class="panel"><h3>After that</h3>${matchTable(rest, [id], id)}</div>` : ''}${done.length ? `<div class="panel"><h3>Played</h3>${matchTable(done, [id])}</div>` : ''}`;
+}
+const teamForm = (say) => `<form class="panel" id="tform"><h3>What's your team number?</h3><div class="qrow"><input type="text" name="team" maxlength="10" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1898R" aria-label="Team number"><button class="btn">Follow</button></div><p class="small muted" id="tmsg" role="status">${say}</p></form>`;
+function viewToday(a, b) {
+  setNav('today');
+  const t = b ? teamAt(b) : myTeam(), e = a ? D.events.get(+a) : t && eventToday(t.id);
+  if (a && !e) return notFound('event');
+  if (b && !t) return notFound('team');
+  const head = (sub) => `<div class="head"><div><h1>Tournament mode</h1><div class="sub">${sub}</div></div></div>`;
+  if (!t) { view.innerHTML = head('Your next match, partners, opponents and rank on one screen.') + teamForm('On the day of an event, its matches show here live.'); return; }
+  if (!e) {
+    const evs = [...new Set(D.regsT.get(t.id) || [])].map((ev) => D.events.get(ev)).filter((x) => x?.start && !cancelled(x)).sort((x, y) => (x.start < y.start ? -1 : 1));
+    const next = evs.find((x) => x.start > TODAY), last = evs.findLast((x) => x.played);
+    view.innerHTML = `${head(`<a href="#team-${esc(t.number)}">${esc(t.number)} ${esc(t.name || '')}</a>`)}
+      <div class="stackv"><div class="panel tday"><h2>No event today</h2><p class="muted">${next ? `Next: <a href="#event-${next.id}">${esc(next.name)}</a>, ${esc(fmtRange(next))}. This page fills in on the day.` : 'No coming event is listed for this team.'}</p>
+      ${last ? `<a class="btn ghost" href="#today-${last.id}-${esc(t.number)}">See it with your last event</a>` : ''}</div>
+      ${myProfile().team ? '<p class="small muted">Your team comes from <a href="#account">your profile</a>.</p>' : '<button type="button" class="linkbtn small" data-act="unteam">Change team</button>'}</div>`;
+    return;
+  }
+  follow([e.id]);
+  view.innerHTML = `${head(`<a href="#team-${esc(t.number)}">${esc(t.number)}</a> at <a href="#event-${e.id}">${esc(e.name)}</a>`)}${liveTag(e.id)}
+    <div class="stackv"><div id="tdnow" data-ev="${e.id}" data-team="${t.id}">${todayNow(e.id, t.id)}</div>
+    <div class="tdlinks"><a class="btn ghost" href="#event-${e.id}-rankings">Rankings</a><a class="btn ghost" href="#event-${e.id}-matches">Schedule</a><a class="btn ghost" href="#event-${e.id}-picklist">Picklist</a><a class="btn ghost" href="#tools-board">Whiteboard</a></div>
+    ${watched()?.ev === e.id || onNow(e, crowned(e.id)) ? queueBox(e.id, t.number) : ''}
+    <div id="tdmatches" class="stackv">${todayMatches(e.id, t.id)}</div></div>`;
+}
+// Lateness and what comes next also change while nothing new is played, so this part is looked at again with every check.
+function drawToday() {
+  const box = $('#tdnow'), ev = +box?.dataset.ev, id = +box?.dataset.team;
+  if (!box || !D.events.has(ev)) return;
+  const html = todayNow(ev, id);
+  if (box.last !== html) { const at = handle(document.activeElement), own = box.contains(document.activeElement); box.innerHTML = html; if (own) refocus(at); }
+  box.last = html;
+  const list = $('#tdmatches'); if (list && undrawn) list.innerHTML = todayMatches(ev, id);
+}
+const todayLink = (e, t, words) => `<a class="btn today" href="#today-${e.id}-${esc(t.number)}">${words}</a>`;
 function viewTeam(id) {
   setNav('teams');
   const t = D.teams.get(id);
@@ -1801,6 +1901,7 @@ function route() {
   const seen = name === 'team' ? team?.key : name === 'event' ? D.events.get(+a)?.sku : null;
   if (seen) store.set('recent', [[name, seen], ...store.get('recent', []).filter((x) => x[1] !== seen)].slice(0, 6));
   if (Object.hasOwn(window.scoutMore.pages, name)) return window.scoutMore.pages[name](a, b, kit);
+  if (name === 'today') return viewToday(a, b);
   if (name === 'event') return viewEvent(+a, b);
   if (name === 'team') return viewTeam(team?.id);
   if (name === 'rankings') return viewRankings(a);

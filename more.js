@@ -464,6 +464,7 @@ try { localStorage.removeItem('scout.visit'); } catch { /* blocked */ } // left 
 
 // ------------------------------------------------------------------ tools
 const TOOLS = {
+  today: ['Tournament mode', 'Your event day on one screen'],
   'tools-score': ['Score calculator', 'Add up a Pinnacle match or solo run'],
   'tools-board': ['Whiteboard', 'Draw a strategy on the field'],
   predict: ['Match predictor', 'See who is likely to win'],

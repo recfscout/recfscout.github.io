@@ -1,5 +1,5 @@
 /* Keeps a copy of the app and the season data so it opens at once, also with slow or no wifi. */
-const CACHE = 'scout-v43-e29e6197';
+const CACHE = 'scout-v44-c0137e56';
 const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'score.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'season.json'];
 // While working on the app, a changed file should show right away.
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(self.registration.scope).hostname);
