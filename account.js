@@ -37,7 +37,9 @@ async function call(path, { method = 'GET', body, token = KEY, headers = {} } = 
 
 // Google accounts have no username. Their address is kept on this device, to show which account is in use.
 const viaGoogle = (u) => (u.app_metadata?.providers || []).includes('google');
-const keep = (r, username) => write('session', { access: r.access_token, refresh: r.refresh_token, until: Date.now() + r.expires_in * 1000, uid: r.user.id, username: viaGoogle(r.user) ? 'Google account' : username, ...(viaGoogle(r.user) && { email: r.user.email || '' }) });
+// A username account that was joined to Google still has its placeholder address; Google's is in the details.
+const mail = (u) => (/@scout\.invalid$/.test(u.email || '') ? u.user_metadata?.email || '' : u.email);
+const keep = (r, username) => write('session', { access: r.access_token, refresh: r.refresh_token, until: Date.now() + r.expires_in * 1000, uid: r.user.id, username: viaGoogle(r.user) ? 'Google account' : username, ...(viaGoogle(r.user) && { email: mail(r.user) || '' }) });
 
 async function token() {
   const s = session();
