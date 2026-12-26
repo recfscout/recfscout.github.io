@@ -1,5 +1,5 @@
 /* Keeps a copy of the app and the season data so it opens at once, also with slow or no wifi. */
-const CACHE = 'scout-v44-c0137e56';
+const CACHE = 'scout-v45-840cc790';
 const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'score.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'season.json'];
 // While working on the app, a changed file should show right away.
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(self.registration.scope).hostname);
@@ -53,10 +53,22 @@ async function shell(e) {
   return saved ? fresh.then((res) => (res.ok ? res : saved)).catch(() => saved) : fresh;
 }
 
-// Tapping a queue alert brings the app forward.
+// An alert from supabase/functions/alerts. Every push must show something, or the browser takes the permission away.
+self.addEventListener('push', (e) => {
+  let m = {};
+  try { m = e.data.json(); } catch { /* shown as a plain alert */ }
+  e.waitUntil(self.registration.showNotification(m.title || 'RECF Scout', { body: m.body || '', icon: 'icon-180.png', tag: m.tag || 'queue', renotify: true, vibrate: [300, 150, 300, 150, 300], data: m.url || '' }));
+});
+// Tapping an alert brings the app forward, on tournament mode for that team.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((c) => (c[0] ? c[0].focus() : self.clients.openWindow('./'))));
+  const go = /^#[\w-]+$/.test(e.notification.data || '') ? e.notification.data : '';
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((all) => {
+    const c = all.find((x) => x.url.split(/[?#]/)[0] === self.registration.scope);
+    if (!c) return self.clients.openWindow('./' + go);
+    if (go) c.postMessage({ go });
+    return c.focus();
+  }));
 });
 
 self.addEventListener('fetch', (e) => {
@@ -67,7 +79,7 @@ self.addEventListener('fetch', (e) => {
   } else if (url.href.startsWith(self.registration.scope)) {
     // The pages made for search engines number in the thousands: leave them to the browser, or they fill the offline copy.
     // data.json is the bigger form of the results, which the app doesn't use.
-    if (/^((team|event|region|rankings|skills|guides|privacy)\/|404\.html|sitemap\.xml|robots\.txt|data\.json)/.test(url.href.slice(self.registration.scope.length))) return;
+    if (/^((team|event|region|rankings|skills|recaps|guides|privacy)\/|404\.html|sitemap\.xml|feed\.xml|robots\.txt|data\.json)/.test(url.href.slice(self.registration.scope.length))) return;
     e.respondWith(url.pathname.endsWith('/season.json') ? data(e) : shell(e));
   }
 });

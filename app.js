@@ -39,7 +39,7 @@ const SHAPE = {
   notes: (v) => objects(v, goodNote), pins: strings, cmp: strings, pinlog: (v) => objects(v, (x) => x),
   recent: (v) => v.filter((x) => Array.isArray(x) && x.length === 2), streams: (v) => objects(v, (x) => ({ ...x, added: strings(x.added), marks: (Array.isArray(x.marks) ? x.marks : []).filter(isObj) })),
 };
-const QUIET = ['ui', 'recent', 'theme', 'lengths', 'starts', 'pred', 'watch', 'invite', 'calc', 'board', 'myteam', 'nohs', 'live'];
+const QUIET = ['ui', 'recent', 'theme', 'lengths', 'starts', 'pred', 'watch', 'invite', 'calc', 'board', 'myteam', 'nohs', 'live', 'push'];
 const store = {
   get(k, d) {
     try {
@@ -187,14 +187,14 @@ function beep() {
     o.start(at); o.stop(at + 0.25);
   }
 }
-async function queueAlert(title, body) {
+async function queueAlert(title, body, sent = pushOn()) {
   const box = $('#alert');
   box.innerHTML = `<b>${esc(title)}</b><span>${esc(body)}</span><button type="button" class="btn">Got it</button>`;
   box.hidden = false;
   box.querySelector('button').onclick = () => (box.hidden = true);
   beep();
   navigator.vibrate?.([300, 150, 300, 150, 300]);
-  if (window.Notification?.permission !== 'granted') return;
+  if (sent || window.Notification?.permission !== 'granted') return; // the server sends the pop-up
   const options = { body, icon: 'icon-180.png', tag: 'queue', renotify: true };
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
@@ -202,11 +202,55 @@ async function queueAlert(title, body) {
   } catch { /* the banner and sound already fired */ }
 }
 
+// Alerts that also come when the phone is locked: supabase/functions/alerts watches the event and sends them, once this device
+// has given it its push address. Without that (an iPhone where the app isn't on the Home Screen, no permission, no connection)
+// the alert above still works while the app is open.
+// `push` is what the server was told: { ev, team, endpoint }. With `off` it must still be told to stop.
+let pushBusy = false, pushNote = '';
+const pushOn = () => { const p = store.get('push', null), w = watched(); return !!p?.endpoint && !p.off && p.ev === w?.ev && p.team === w?.team && window.Notification?.permission === 'granted'; };
+async function alertServer(body) {
+  const at = window.scoutBackend;
+  const res = await fetch(at.url + '/functions/v1/alerts', { method: 'POST', headers: { apikey: at.key, Authorization: `Bearer ${at.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: window.AbortSignal?.timeout?.(20000) });
+  const got = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(got.error || 'The alert server can\'t be reached.'), { said: got.error });
+  return got;
+}
+async function syncPush() {
+  const w = watched(), p = store.get('push', null), e = D?.events.get(w?.ev);
+  if (pushBusy || !window.scoutBackend || !navigator.serviceWorker || !window.PushManager) return;
+  const want = !!w?.team && !!e && lastDay(e) >= dayFrom(-1) && window.Notification?.permission === 'granted';
+  if (!want && !p?.endpoint) return;
+  pushBusy = true;
+  try {
+    if (!want) { await alertServer({ do: 'off', endpoint: p.endpoint }); store.set('push', null); }
+    else {
+      const reg = await navigator.serviceWorker.ready;
+      let sub = await reg.pushManager.getSubscription();
+      // The browser can change the address by itself, so it is compared each time the app opens.
+      if (!sub || sub.endpoint !== p?.endpoint || !pushOn()) {
+        const { key } = await alertServer({ do: 'key' });
+        const bytes = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+        const was = sub?.options?.applicationServerKey && new Uint8Array(sub.options.applicationServerKey);
+        if (was && String(was) !== String(bytes)) { await sub.unsubscribe(); sub = null; }
+        sub ??= await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes });
+        await alertServer({ do: 'on', sub: sub.toJSON(), event: w.ev, team: w.team, tz: Intl.DateTimeFormat().resolvedOptions().timeZone });
+        store.set('push', { ev: w.ev, team: w.team, endpoint: sub.endpoint });
+      }
+    }
+    pushNote = '';
+  } catch (err) { pushNote = err.said || (navigator.onLine ? 'Alerts for a locked phone could not be turned on. They are tried again when you open the app.' : ''); }
+  pushBusy = false;
+  drawQueue();
+  // Turned off, or to another team, while this was under way.
+  const x = watched(); if (x?.ev !== w?.ev || x?.team !== w?.team) syncPush();
+}
+
 async function keepAwake() {
   try { if (watching() && document.visibilityState === 'visible') qLock = await navigator.wakeLock?.request('screen'); } catch { /* low battery or unsupported */ }
 }
 function runQueue() {
   clearInterval(qPoll);
+  syncPush();
   if (!watching()) { qLock?.release().catch(() => {}); return; }
   qPoll = setInterval(checkQueue, CHECK_EVERY);
   keepAwake();
@@ -216,11 +260,11 @@ function runQueue() {
 function unlockAlerts() {
   const Audio = window.AudioContext || window.webkitAudioContext;
   if (Audio) { qAudio ??= new Audio(); qAudio.resume(); }
-  if (window.Notification?.permission === 'default') Notification.requestPermission().then(drawQueue);
+  if (window.Notification?.permission === 'default') Notification.requestPermission().then(() => { drawQueue(); syncPush(); });
 }
 document.addEventListener('pointerdown', () => { if (watched()) { const Audio = window.AudioContext || window.webkitAudioContext; if (Audio) qAudio ??= new Audio(); qAudio?.resume(); } });
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && watched()) { keepAwake(); checkQueue(); } });
-window.addEventListener('online', checkQueue);
+window.addEventListener('online', () => { checkQueue(); syncPush(); });
 
 function queuePanel(ev, team = '') {
   const e = D.events.get(ev), w = watched();
@@ -228,7 +272,7 @@ function queuePanel(ev, team = '') {
   if (!watching(ev)) {
     const lost = w?.ev === ev; // turned on in an older version, for a team that can't be known any more
     const mine = (D.regsE.get(ev) || []).map((t) => D.teams.get(t)).find((t) => t && starred(t));
-    return `<h3>Queue alert</h3><p class="muted small">Get told to go queue when your match is ${QUEUE_AHEAD} quals away.</p>
+    return `<h3>Queue alert</h3><p class="muted small">Get told to go queue when your match is ${QUEUE_AHEAD} away, and the score when it's over.</p>
       ${lost ? '<p class="loss small">Your alert lost track of the team. Turn it on again with your team number.</p>' : ''}
       <div class="qrow"><input type="text" id="qteam" placeholder="Team number" aria-label="Team number" autocapitalize="characters" value="${esc(team || mine?.number || ((D.regsE.get(ev) || []).includes(myTeam()?.id) ? myTeam().number : ''))}"><button type="button" class="btn" data-act="qon" data-ev="${ev}">Turn on</button>${lost ? '<button type="button" class="btn ghost" data-act="qoff">Turn off</button>' : ''}</div>
       <p class="loss small" id="qerr"></p>`;
@@ -239,12 +283,12 @@ function queuePanel(ev, team = '') {
     : s.mine ? 'No qualification matches left.'
     : s.posted ? 'This team is not in the schedule. Check the number.'
     : s.failed ? 'Could not reach RECF.' : 'Waiting for the match schedule to be posted.';
-  const push = !window.Notification ? 'On iPhone, add the app to your Home Screen for pop-up notifications.'
-    : Notification.permission === 'denied' ? 'Pop-ups are blocked in your settings, so you get sound and a banner only.' : '';
+  const push = pushOn() ? 'You get "go queue", your results and new schedules on this device, also when it is locked. Alerts stop by themselves after the event.'
+    : `Keep the app open with the screen on. ${pushBusy ? 'Turning on alerts for a locked phone…' : pushNote ? esc(pushNote) : !window.Notification ? (/iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 ? 'To get alerts on a locked iPhone, add the app to your Home Screen and turn them on there.' : 'This browser can\'t send pop-ups.')
+    : Notification.permission === 'denied' ? 'Pop-ups are blocked in your settings, so you get sound and a banner only.' : 'A locked phone will not alert you until you allow notifications.'}`;
   return `<h3>Queue alert on for ${esc(w.team)}</h3><p><b>${esc(line)}</b></p>
     ${regs.length && !regs.includes(D.teamKey.get(`${e.prog}|${w.team}`)?.id) ? `<p class="loss small">${esc(w.team)} isn't on this event's sign-up list. Check the number.</p>` : ''}
-    <p class="muted small">${s?.at ? `Checked at ${esc(fmtTime(s.at))}.` : ''} ${s?.failed ? 'No connection just now, trying again.' : ''}
-      Keep the app open with the screen on. A locked phone will not alert you. ${push}</p>
+    <p class="muted small">${s?.at ? `Checked at ${esc(fmtTime(s.at))}.` : ''} ${s?.failed ? 'No connection just now, trying again.' : ''} ${push}</p>
     <div class="qrow"><button type="button" class="btn ghost" data-act="qtest">Test alert</button><button type="button" class="btn ghost" data-act="qoff">Turn off</button></div>`;
 }
 function drawQueue() {
@@ -2013,7 +2057,12 @@ document.addEventListener('click', (e) => {
     qStatus = null; store.set('watch', { ev, team: t.number, sent: [] }); unlockAlerts(); runQueue(); return drawQueue();
   }
   if (act === 'qoff') { store.set('watch', null); qStatus = null; $('#alert').hidden = true; runQueue(); return drawQueue(); }
-  if (act === 'qtest') { unlockAlerts(); return queueAlert('Go queue: test', 'This is what the alert looks and sounds like.'); }
+  if (act === 'qtest') {
+    unlockAlerts();
+    // With the server on, the test goes the whole way round, like a real one.
+    if (pushOn()) { b.disabled = true; toast('Sent. It should arrive in a few seconds.'); alertServer({ do: 'test', endpoint: store.get('push', {}).endpoint }).catch((err) => { if (/again\.$/.test(err.said || '')) { store.set('push', null); syncPush(); } toast(err.message); }).finally(() => { b.disabled = false; }); return; }
+    return queueAlert('Go queue: test', 'This is what the alert looks and sounds like.');
+  }
   if (act === 'pin') { const pins = pinned(), sku = b.dataset.sku, on = !pins.includes(sku); if (!store.set('pinlog', { ...store.get('pinlog', {}), [sku]: { on, at: Date.now() } }) || !store.set('pins', on ? [...pins, sku] : pins.filter((x) => x !== sku))) return; b.setAttribute('aria-pressed', on); if (isHome()) rerender(); return; }
   if (act === 'star' && team) { const n = noteOf(team) || { r: {}, tags: [], text: '' }; n.star = !n.star; takeText(n); if (!saveNote(team, n)) return; if ($('#ntext')) noteSaved(true); b.setAttribute('aria-pressed', n.star); if (isHome()) rerender(); return; }
   if (act === 'rate' && team) { const n = noteOf(team) || { r: {}, tags: [], text: '' }; n.r = n.r || {}; n.r[b.dataset.k] = n.r[b.dataset.k] === +b.dataset.v ? undefined : +b.dataset.v; takeText(n); const ok = saveNote(team, n); noteSaved(ok); if (ok) b.parentElement.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', n.r[b.dataset.k] === +x.dataset.v)); return; }
@@ -2218,7 +2267,7 @@ window.addEventListener('online', netNotice);
 window.addEventListener('offline', netNotice);
 netNotice();
 if (navigator.serviceWorker) {
-  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'new-data') takeNew(); });
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'new-data') takeNew(); if (/^#[\w-]+$/.test(e.data?.go || '')) location.hash = e.data.go; });
 }
 // Left open, the app looks for newly published results every five minutes. Asking is enough: sw.js answers from the saved copy,
 // compares it with the site, and says so when there is something new.
