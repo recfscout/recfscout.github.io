@@ -1,6 +1,6 @@
 /* Keeps a copy of the app and the season data so it opens with slow or no wifi. */
-const CACHE = 'scout-v32';
-const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'fonts/barlow-400.woff2', 'fonts/barlow-600.woff2', 'fonts/barlow-700.woff2', 'fonts/barlow-sc-700.woff2', 'data.json'];
+const CACHE = 'scout-v33';
+const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'data.json'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
@@ -57,7 +57,9 @@ self.addEventListener('notificationclick', (e) => {
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET') return;
   const url = new URL(e.request.url);
-  if (url.href.startsWith(self.registration.scope)) {
+  if (/^fonts\.(googleapis|gstatic)\.com$/.test(url.hostname)) {
+    e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => save(e.request, res))));
+  } else if (url.href.startsWith(self.registration.scope)) {
     // The pages made for search engines number in the thousands: leave them to the browser, or they fill the offline copy.
     if (/^((team|event|region|rankings|skills|guides|privacy)\/|404\.html|sitemap\.xml|robots\.txt)/.test(url.href.slice(self.registration.scope.length))) return;
     e.respondWith(url.pathname.endsWith('/data.json') ? data(e) : shell(e));

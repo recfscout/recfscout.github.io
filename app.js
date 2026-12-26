@@ -522,7 +522,7 @@ const HELP = `<details class="help"><summary>What do these numbers mean?</summar
   <dt>OPR</dt><dd>An estimate of the points a team adds in a match.</dd>
   <dt>DPR</dt><dd>An estimate of the points opponents score against a team in a match. Lower is better, and it can dip below zero.</dd>
   <dt>CCWM</dt><dd>Points a team adds minus the points it lets opponents score. Above zero is good.</dd>
-  <dt>W-L-T</dt><dd>Wins, losses and ties. A tie counts as half a win in the win rate.</dd>
+  <dt>W-L-T</dt><dd>Wins, losses and ties.</dd>
   <dt>Skills</dt><dd>Best skills challenge score: driver plus programming.</dd></dl></details>`;
 const place = (o) => [o.city, o.region].filter(Boolean).join(', ');
 const fig = (v, l) => `<div class="f"><b>${v}</b><span>${esc(l)}</span></div>`;
@@ -651,26 +651,21 @@ function viewHome() {
     return e ? `<a class="pin" href="#event-${e.id}"><span>${esc(e.name)}</span>${tagP(e.prog)}</a>` : '';
   }).join('');
   const user = window.scoutAccount?.user(), hello = myProfile().name || user, mine = myTeam();
-  const favs = teams.filter((t) => t !== mine).map(teamRow).join('') + events.map(eventRow).join('');
   view.innerHTML = `
-    <section class="find">
-      <h1><label for="hsearch">Find a team or event</label></h1>
-      <div class="search"><input id="hsearch" type="search" placeholder="1898R, Framingham, signature…" autocomplete="off"><div class="sres" hidden></div></div>
-      <p class="muted">${D.teams.size.toLocaleString()} teams and ${D.events.size.toLocaleString()} events this season. Results updated ${esc(fmtWhen(D.generated))}.${user ? (mine ? '' : ' <a href="#account">Add your team</a>') : ' <a href="#account">Sign in</a> to keep your pins on every device.'}</p>
+    <section class="welcome">
+      <a class="small muted" href="#account">${user ? (mine ? 'Edit profile' : 'Add your team') : 'Sign in to keep your pins'}</a>
+      <h1>${user ? `Ready to scout, ${esc(hello)}` : 'Ready to scout'}</h1>
+      <div class="search"><input id="hsearch" type="search" placeholder="Search teams or events" autocomplete="off" aria-label="Search teams and events"><div class="sres" hidden></div></div>
+      <div class="seg big-seg"><a href="#events">Events</a><a href="#teams">Teams</a></div>
     </section>
     ${D.events.has(watched()?.ev) ? queueBox(watched().ev) : ''}
     <div class="homecol">
-      <div>
-        ${mine ? `<div class="panel"><h3>${hello === user ? 'Your team' : `${esc(hello)}'s team`}</h3>${teamRow(mine)}</div>` : ''}
-        ${favs ? `<div class="panel"><h3>Favorites</h3>${favs}</div>` : ''}
-        <div class="panel"><h3>Upcoming events</h3><div class="chips">${Object.entries(sets).map(([k, [l]]) => `<button class="chip" data-act="hometab" data-v="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>
-          ${sets[on][1].slice(0, 8).map(eventRow).join('') || '<p class="muted small">Nothing here right now.</p>'}<p><a href="#events">See the calendar</a></p></div>
-      </div>
-      <div>
-        <div class="panel"><h3>Best skills scores</h3>${skillsBoard('ACH', '').slice(0, 5).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${r.tot}</b></div>`).join('')}<p><a href="#skills">All skills rankings</a></p></div>
-        ${favs ? '' : '<div class="panel"><h3>Favorites</h3><p class="muted">Press ★ on a team or event and it shows up here.</p></div>'}
-        ${recent ? `<details class="panel" ${UI.recentOpen ? 'open' : ''} id="recent"><summary><b>Recently viewed</b></summary>${recent}</details>` : ''}
-      </div>
+      ${recent ? `<details class="panel" ${UI.recentOpen ? 'open' : ''} id="recent"><summary><b>Recent</b></summary>${recent}</details>` : ''}
+      ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}</div>` : ''}
+      <div class="panel"><h3>Favorites</h3>${teams.filter((t) => t !== mine).map(teamRow).join('')}${events.map(eventRow).join('') || (teams.length ? '' : '<p class="muted small">★ Star a team or event to pin it here.</p>')}</div>
+      <div class="panel"><h3>World skills rankings</h3>${skillsBoard('ACH', '').slice(0, 3).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${r.tot}</b></div>`).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">View leaderboards</a></div>
+      <div class="panel"><h3>Upcoming</h3><div class="chips">${Object.entries(sets).map(([k, [l]]) => `<button class="chip" data-act="hometab" data-v="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>
+        ${sets[on][1].slice(0, 8).map(eventRow).join('') || '<p class="muted small">Nothing here right now.</p>'}<a class="btn ghost more" href="#events" style="text-decoration:none">All events</a></div>
     </div>`;
   $('#recent')?.addEventListener('toggle', (e) => { UI.recentOpen = e.target.open; saveUI(); });
   bindSearch($('#hsearch'));
@@ -1112,11 +1107,11 @@ function viewTeam(id) {
   const ms = (D.byTeam.get(id) || []).filter((m) => m.round !== 1);
   view.innerHTML = `
     <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(t.prog)} ${t.grade ? `<span>${esc(t.grade)}</span>` : ''} <span>${esc(place(t))}</span></div>
-      <h1><span class="plate">${esc(t.number)}</span> ${starBtn(t)}</h1><div class="sub" style="font-size:17px;color:var(--ink)">${esc(t.name || '')}${t.org ? ` <span class="muted" style="font-size:15px">${esc(t.org)}</span>` : ''}</div></div>
+      <h1>${esc(t.number)} ${starBtn(t)}</h1><div class="sub" style="font-size:17px;color:var(--ink)">${esc(t.name || '')}${t.org ? ` <span class="muted" style="font-size:15px">${esc(t.org)}</span>` : ''}</div></div>
       <div><a class="btn ghost" href="#compare-${esc(t.number)}" style="text-decoration:none">Compare</a> <a class="btn ghost" href="#predict-${esc(t.number)}" style="text-decoration:none">Predict</a></div></div>
     <div class="figs">
       ${fig(fmt1(s.rating), `${ratingLabel(t.prog)}${s.rank ? ` · #${s.rank} of ${s.of}` : ''}`)}
-      ${coop ? fig(fmt1(s.avg), 'avg partner score') : fig(s.games ? `${s.w}-${s.l}-${s.t}` : '–', `record${s.games ? ` · ${pct(s.winPct)} win rate` : ''}`)}
+      ${coop ? fig(fmt1(s.avg), 'avg partner score') : fig(s.games ? `${s.w}-${s.l}-${s.t}` : '–', `record${s.games ? ` · ${pct(s.winPct)} win rate${s.t ? ', a tie counts half' : ''}` : ''}`)}
       ${fig(s.skills || '–', `best skills${skillRank ? ` · #${skillRank} in ${PROG[t.prog]}` : ''}`)}
       ${fig(s.titles.length, s.titles.length === 1 ? 'tournament title' : 'tournament titles')}
     </div>
@@ -1590,7 +1585,7 @@ function bindSearch(input) {
     const teams = [...D.teams.values()].filter((t) => byNumber(t) || (q.length > 2 && `${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q))).sort((a, b) => byNumber(b) - byNumber(a) || (stat(b.id).games || 0) - (stat(a.id).games || 0)).slice(0, 10);
     const words = plain(q).split(/\s+/);
     const evs = q.length > 2 ? [...D.events.values()].filter((e) => { const x = plain(`${e.name} ${e.city} ${e.region}`); return words.every((w) => x.includes(w)); }).sort((a, b) => (until(b) >= TODAY) - (until(a) >= TODAY) || (a.start < b.start ? -1 : 1)).slice(0, 5) : [];
-    box.innerHTML = teams.map((t) => `<a href="#team-${esc(t.number)}">${tagP(t.prog)} <b>${esc(t.number)}</b> <small>${esc([t.name, place(t)].filter(Boolean).join(' · '))}</small></a>`).join('') + evs.map((e) => `<a href="#event-${e.id}">${tagP(e.prog)} <span>${esc(e.name)}</span> <small>${esc(fmtRange(e))}</small></a>`).join('') || '<p class="muted">No matches</p>';
+    box.innerHTML = teams.map((t) => `<a href="#team-${esc(t.number)}">${tagP(t.prog)} <b>${esc(t.number)}</b> <small>${esc(t.name || '')} · ${esc(place(t))}</small></a>`).join('') + evs.map((e) => `<a href="#event-${e.id}">${tagP(e.prog)} <span>${esc(e.name)}</span> <small>${esc(fmtRange(e))}</small></a>`).join('') || '<p class="muted">No matches</p>';
     box.hidden = false;
   });
   input.addEventListener('keydown', (e) => {
