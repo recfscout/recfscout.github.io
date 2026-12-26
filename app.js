@@ -2126,6 +2126,8 @@ function lookForNew() {
   if (document.visibilityState !== 'visible' || !navigator.onLine || !navigator.serviceWorker?.controller || Date.now() - looked < 300000) return;
   looked = Date.now();
   fetch(DATA).then((res) => res.body?.cancel()).catch(() => {});
+  // A phone can keep the app paused for days, so ask for a new version of the app itself too. It shows the next time the app starts.
+  navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
 }
 setInterval(lookForNew, 60000);
 document.addEventListener('visibilitychange', lookForNew);
