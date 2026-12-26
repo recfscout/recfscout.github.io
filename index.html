@@ -18,17 +18,17 @@
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="RECF Scout logo and name">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="claude:search" content="A scouting app for RECF Achieve robotics competitions. Look up any team's record, ratings, OPR, skills and titles, read match schedules with predicted scores, see skills rankings, compare teams, and keep your own scouting notes and alliance picklist. Looks like a plain dark match sheet with red and blue alliance columns, a skills leaderboard table and a text tab bar on phones.">
+<meta name="claude:search" content="A scouting app for RECF Achieve robotics competitions. Look up any team's record, ratings, OPR, skills and titles, read match schedules with predicted scores, see skills rankings, compare teams, and keep your own scouting notes and alliance picklist. Looks like a printed results sheet: ruled tables, team numbers on robot plates, and solid red and blue alliance columns.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="icon" type="image/png" href="logo.png">
-<meta name="theme-color" content="#08090a">
+<meta name="theme-color" content="#1238b4">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Scout">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..900&family=Geist+Mono:wght@400..800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<link rel="preload" href="fonts/barlow-400.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/barlow-sc-700.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -38,7 +38,7 @@
     <button class="ibtn" id="menubtn" type="button" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.500h16M4 12h16M4 17.500h16"/></svg></button>
     <a class="brand" href="#home">
       <!-- the two alliances, split corner to corner -->
-      <img src="logo.png" width="28" height="28" alt="">
+      <img src="logo.png" width="26" height="26" alt="">
       RECF Scout
     </a>
     <nav class="links" aria-label="Sections">

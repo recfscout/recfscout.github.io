@@ -449,7 +449,7 @@ function insights(a, b, k) {
   const skill = k.skillsBoard(prog, '')[0];
   view.innerHTML = `
     <div class="head"><div><h1>Insights</h1><div class="sub">${esc(PROG[prog])}, this season</div></div></div>
-    <div class="figs"><div class="f"><b>${matches.length.toLocaleString()}</b><span>matches played</span></div><div class="f"><b>${rated.length.toLocaleString()}</b><span>teams rated</span></div><div class="f"><b>${inProg.filter((e) => e.played).length}</b><span>of ${inProg.length} events played</span></div><div class="f"><b>${skill ? skill.tot : '–'}</b><span>best skills score</span></div></div>
+    <div class="figs"><div class="f"><b>${matches.length.toLocaleString()}</b><span>matches played</span></div><div class="f"><b>${rated.length.toLocaleString()}</b><span>teams rated</span></div><div class="f"><b>${inProg.filter((e) => e.played).length}</b><span>events played, of ${inProg.length}</span></div><div class="f"><b>${skill ? skill.tot : '–'}</b><span>best skills score</span></div></div>
     <div class="grid2 even">
       <div class="panel"><h3>Top 10 by ${ratingLabel(prog)}</h3>${rated.slice(0, 10).map((s, i) => `<div class="lead"><i>${i + 1}</i><div>${teamLink(s.id)}</div><b>${fmt1(s.rating)}</b></div>`).join('') || '<p class="muted small">No rated teams yet.</p>'}</div>
       <div class="stackv">
