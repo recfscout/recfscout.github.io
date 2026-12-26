@@ -632,3 +632,22 @@ td>a[href^="#event-"]{display:block}
 .f .skp{font-size:13px;margin-top:4px}
 .f .skp span{display:inline-block;margin-right:10px}
 .trow .skp{font-size:11px;margin-top:1px}
+
+/* putting the app on a phone */
+.install{display:grid;grid-template-columns:auto 1fr auto;gap:4px 12px;align-items:center}
+.install img,.howhead img{border-radius:12px}
+.install h3,.install p{margin:0}
+.install .btn{grid-column:1/-1;margin-top:8px;min-height:44px}
+.sheetbtn{display:flex;gap:12px;align-items:center;padding:11px 10px;border:0;border-radius:10px;background:none;font-weight:500;font-size:15px;text-align:left;cursor:pointer}
+.sheetbtn[hidden]{display:none}
+.sheetbtn:hover{background:var(--soft)}
+.howto{width:min(420px,calc(100vw - 24px));margin:auto auto calc(12px + env(safe-area-inset-bottom,0px));padding:20px;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--ink)}
+.howto::backdrop{background:rgb(0 0 0/.65)}
+.howhead{display:flex;gap:12px;align-items:center}
+.howhead h2{font-size:21px}
+.howto ol{list-style:none;counter-reset:s;margin:16px 0;padding:0;display:grid;gap:14px;font-size:15.5px}
+.howto li{counter-increment:s;display:grid;grid-template-columns:28px 1fr;gap:12px;align-items:start}
+.howto li::before{content:counter(s);display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:var(--soft);font-weight:700}
+.howto li span{padding-top:2px}
+.howto li svg{width:20px;height:20px;vertical-align:-4px;fill:none;stroke:var(--acc);stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.howto .btn{width:100%;min-height:44px}

@@ -685,10 +685,10 @@ function viewHome() {
     </section>
     ${D.events.has(watched()?.ev) ? queueBox(watched().ev) : ''}
     <div class="homecol">
+      ${installCard()}
       ${recent ? `<details class="panel" ${UI.recentOpen ? 'open' : ''} id="recent"><summary><b>Recent</b></summary>${recent}</details>` : ''}
       ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}${todayLine(mine)}${myProfile().team ? '' : '<button type="button" class="linkbtn small" data-act="unteam">Change team</button>'}</div>`
         : '<form class="panel" id="tform"><h3>What\'s your team number?</h3><div class="qrow"><input type="text" name="team" maxlength="10" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1898R" aria-label="Team number"><button class="btn">Follow</button></div><p class="small muted" id="tmsg" role="status">Its results and next event stay here on Home.</p></form>'}
-      ${installCard()}
       <div class="panel"><h3>Favorites</h3>${teams.filter((t) => t !== mine).map(teamRow).join('')}${events.map(eventRow).join('') || (teams.length ? '' : '<p class="muted small">★ Star a team or event to pin it here.</p>')}</div>
       <div class="panel"><h3>World skills rankings</h3>${skillsBoard('ACH', '').slice(0, 3).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${skillCell(r.tot, r.dr, r.pr)}</b></div>`).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">All rankings</a></div>
       <div class="panel"><h3>Upcoming</h3><div class="chips">${Object.entries(sets).map(([k, [l]]) => `<button class="chip" data-act="hometab" data-v="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>
@@ -706,11 +706,29 @@ function todayLine(t) {
 // Saving the app to the phone. Android browsers offer a button for it; on iPhone people have to do it themselves.
 let installAsk = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installAsk = e; if (D && isHome() && !typing()) rerender(); });
+const isIphone = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (/Macintosh/.test(navigator.userAgent || '') && navigator.maxTouchPoints > 1); // iPads say they are Macs
+const installed = () => !!(navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches);
+const canInstall = () => !installed() && (isIphone() || !!installAsk || /Android/.test(navigator.userAgent || ''));
+const installName = () => (isIphone() ? `Install on ${/iPhone|iPod/.test(navigator.userAgent) ? 'iPhone' : 'iPad'}` : 'Install app');
 function installCard() {
-  const iphone = /iPhone|iPad/.test(navigator.userAgent || ''), saved = navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches;
-  if (saved || store.get('nohs', false) || !store.get('recent', []).length || !(installAsk || iphone)) return '';
-  return `<div class="panel"><h3>Keep Scout on your phone</h3><p class="small muted">${installAsk ? 'It opens like an app and works without wifi.' : 'In Safari, tap Share, then Add to Home Screen. It opens like an app, works without wifi and can send queue alerts.'}</p><div class="qrow">${installAsk ? '<button type="button" class="btn" data-act="install">Install</button>' : ''}<button type="button" class="btn ghost" data-act="nohs">${installAsk ? 'Not now' : 'Got it'}</button></div></div>`;
+  if (!canInstall() || store.get('nohs', false) || !window.matchMedia?.('(pointer:coarse)').matches) return ''; // on a computer it is only in the menu
+  return `<div class="panel install"><img src="icon-180.png" width="52" height="52" alt=""><div><h3>Get the app</h3><p class="small muted">Free, opens full screen and works without wifi.</p></div><button type="button" class="ibtn" data-act="nohs" aria-label="Hide this">✕</button><button type="button" class="btn" data-act="install">${installName()}</button></div>`;
 }
+// iPhones have no way for a site to install itself, so the button shows where to tap.
+function install() {
+  if (installAsk) { const ask = installAsk; installAsk = null; ask.prompt(); return; }
+  const inside = /Instagram|FBAN|FBAV|Discord|Snapchat|TikTok|musical_ly|GSA\//i.test(navigator.userAgent), box = document.createElement('dialog');
+  const dots = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 12h.01M12 12h.01M18 12h.01" stroke-width="3"/></svg>', plus = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.500v7M8.500 12h7"/></svg>';
+  const steps = isIphone()
+    ? [...(inside ? ['Open <b>recfscout.com</b> in <b>Safari</b> first. It can\'t be added from inside another app.'] : []), `Tap <b>Share</b> ${SHARE} in the browser's bar. If you don't see it, tap ${dots} first.`, `Scroll down and tap <b>Add to Home Screen</b> ${plus}`, 'Tap <b>Add</b>. Scout is now on your Home Screen.']
+    : [`Open your browser's menu ${dots}`, 'Tap <b>Add to Home screen</b> or <b>Install app</b>', 'Tap <b>Install</b>. Scout is now with your other apps.'];
+  box.className = 'howto'; box.setAttribute('aria-labelledby', 'howto');
+  box.innerHTML = `<div class="howhead"><img src="icon-180.png" width="44" height="44" alt=""><h2 id="howto">${installName()}</h2></div><ol>${steps.map((x) => `<li><span>${x}</span></li>`).join('')}</ol><p class="small muted">Your notes and pins may not carry over to the installed app. Sign in on both to keep them together.</p><button type="button" class="btn">Got it</button>`;
+  box.addEventListener('click', (e) => { if (e.target === box || e.target.closest('.btn')) box.close(); });
+  box.addEventListener('close', () => box.remove());
+  document.body.append(box); box.showModal();
+}
+const menuInstall = () => { const b = $('#instbtn'); b.hidden = !canInstall(); b.querySelector('span').textContent = installName(); };
 
 // Links that show the team or event in chat previews (made by src/scout/pages.ts), then open the app.
 async function share(path, title) {
@@ -1628,7 +1646,7 @@ document.addEventListener('click', (e) => {
   if (act === 'csv') return saveCSV(+b.dataset.ev);
   if (act === 'unteam') { store.set('myteam', ''); rerender(); return $('#tform input')?.focus(); }
   if (act === 'nohs') { store.set('nohs', true); return rerender(); }
-  if (act === 'install') { const ask = installAsk; installAsk = null; ask?.prompt(); return rerender(); }
+  if (act === 'install') { drawer(false); return install(); }
   if (act === 'google') { b.disabled = true; return window.scoutAccount.google().catch((err) => { b.disabled = false; $('#gmsg').textContent = err.message; }); }
   if (act === 'ncopy') return copyText(JSON.stringify({ recfScoutNotes: 1, notes: notes(), pins: pinned() }), $('#imsg'));
   if (act === 'nimport') {
@@ -1701,6 +1719,7 @@ setTheme(store.get('theme', 'dark'));
 const drawer = (open) => {
   const was = !$('#drawer').hidden;
   if (was === open) return;
+  if (open) menuInstall();
   $('#drawer').hidden = !open; $('#menubtn').setAttribute('aria-expanded', open);
   for (const el of [$('header.nav'), view]) el.inert = open;
   if (open) $('#drawer .close').focus(); else $('#menubtn').focus({ preventScroll: true });
