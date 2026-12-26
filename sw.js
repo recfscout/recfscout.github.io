@@ -1,5 +1,5 @@
 /* Keeps a copy of the app and the season data so it opens at once, also with slow or no wifi. */
-const CACHE = 'scout-v45-840cc790';
+const CACHE = 'scout-v46-67e06fda';
 const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'score.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'season.json'];
 // While working on the app, a changed file should show right away.
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(self.registration.scope).hostname);
@@ -79,7 +79,7 @@ self.addEventListener('fetch', (e) => {
   } else if (url.href.startsWith(self.registration.scope)) {
     // The pages made for search engines number in the thousands: leave them to the browser, or they fill the offline copy.
     // data.json is the bigger form of the results, which the app doesn't use.
-    if (/^((team|event|region|rankings|skills|recaps|guides|privacy)\/|404\.html|sitemap\.xml|feed\.xml|robots\.txt|data\.json)/.test(url.href.slice(self.registration.scope.length))) return;
+    if (/^((team|event|region|rankings|skills|recaps|guides|privacy|match-predictor)\/|404\.html|sitemap\.xml|feed\.xml|robots\.txt|data\.json)/.test(url.href.slice(self.registration.scope.length))) return;
     e.respondWith(url.pathname.endsWith('/season.json') ? data(e) : shell(e));
   }
 });

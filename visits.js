@@ -11,7 +11,7 @@ const KEY = 'scout.visits';
 const TABS = ['info', 'matches', 'rankings', 'preview', 'skills', 'teams', 'awards', 'picklist'];
 const VIEWS = ['events', 'teams', 'rankings', 'skills', 'regions', 'region', 'insights', 'today', 'jumper', 'predict', 'compare', 'tools', 'notes', 'space', 'account'];
 function page(path, hash) {
-  if (path !== '/' && path !== '/index.html') return /^\/(?:(?:team|event|region|guides|recaps)\/[\w-]{1,80}|rankings|skills|recaps|guides|privacy)\/$/.test(path) ? path : '/other';
+  if (path !== '/' && path !== '/index.html') return /^\/(?:(?:team|event|region|guides|recaps)\/[\w-]{1,80}|rankings|skills|recaps|guides|privacy|match-predictor)\/$/.test(path) ? path : '/other';
   const [name, a, b] = hash.replace(/^#/, '').split('-');
   if (!name || name === 'home') return '/';
   if (name === 'team') return /^(?=.*[a-z])[a-z0-9]{1,10}$/i.test(a || '') ? `/app/team/${a.toUpperCase()}` : '/app/team';
