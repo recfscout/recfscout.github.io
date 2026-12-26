@@ -496,7 +496,7 @@ setInterval(sayHere, 60000);
 document.addEventListener('visibilitychange', sayHere);
 setTimeout(sayHere, 1500); // after the page itself has loaded
 
-// ------------------------------------------------------------------ tools: match timer and whiteboard
+// ------------------------------------------------------------------ tools: match timer (the calculator and whiteboard are in score.js)
 let clockRun = null, audio = null;
 function beep(n) {
   try { for (let i = 0; i < n; i++) { const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = 880; g.gain.value = 0.2; o.connect(g).connect(audio.destination); o.start(audio.currentTime + i * 0.28); o.stop(audio.currentTime + i * 0.28 + 0.18); } } catch { /* no sound */ }
@@ -505,18 +505,17 @@ function tools(a, b, k) {
   const { view } = k;
   k.setNav('tools');
   clearInterval(clockRun); clockRun = null;
-  let length = k.store.get('timer', 120), left = length, pen = 'red';
+  let length = k.store.get('timer', 120), left = length;
   const show = () => { const el = k.$('#tclock'); if (el) el.textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`; const s = k.$('#tgo'); if (s) s.textContent = clockRun ? 'Pause' : 'Start'; };
   view.innerHTML = `
     <div class="head"><div><h1>Tools</h1></div></div>
     <div class="grid2 even">
-      <div class="panel"><h3>Match timer</h3>
+      <div class="stackv"><div class="panel"><h3>Match timer</h3>
         <div class="tclock" id="tclock"></div>
         <div class="chips" id="tlen">${[15, 60, 105, 120].map((s) => `<button type="button" class="chip" data-s="${s}" aria-pressed="${s === length}">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</button>`).join('')}</div>
         <div class="qrow"><button type="button" class="btn" id="tgo"></button><button type="button" class="btn ghost" id="treset">Reset</button></div></div>
-      <div class="panel"><h3>Whiteboard</h3>
-        <div class="chips" id="wpen">${[['red', 'Red'], ['blue', 'Blue'], ['ink', 'Black / white'], ['erase', 'Eraser']].map(([v, l]) => `<button type="button" class="chip" data-p="${v}" aria-pressed="${v === pen}">${l}</button>`).join('')}<button type="button" class="chip" id="wclear">Clear</button></div>
-        <canvas id="board" width="800" height="800" aria-label="Strategy whiteboard"></canvas></div>
+      ${window.scoutScore.html}</div>
+      ${window.scoutScore.boardHtml}
     </div>`;
   show();
   const stop = () => { clearInterval(clockRun); clockRun = null; };
@@ -542,27 +541,9 @@ function tools(a, b, k) {
     k.$('#tlen').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === ev.target)); show();
   });
 
-  const c = k.$('#board'), g = c.getContext('2d');
-  let last = null;
-  const at = (ev) => { const r = c.getBoundingClientRect(); return [((ev.clientX - r.left) / r.width) * c.width, ((ev.clientY - r.top) / r.height) * c.height]; };
-  const color = () => { const probe = document.createElement('i'); probe.style.color = `var(--${pen})`; c.parentElement.append(probe); const v = getComputedStyle(probe).color; probe.remove(); return v; };
-  c.addEventListener('pointerdown', (ev) => { last = at(ev); c.setPointerCapture(ev.pointerId); });
-  c.addEventListener('pointerup', () => (last = null));
-  c.addEventListener('pointercancel', () => (last = null));
-  c.addEventListener('pointermove', (ev) => {
-    if (!last) return;
-    const p = at(ev);
-    g.globalCompositeOperation = pen === 'erase' ? 'destination-out' : 'source-over';
-    g.strokeStyle = pen === 'erase' ? '#000' : color();
-    g.lineWidth = pen === 'erase' ? 44 : 7; g.lineCap = 'round';
-    g.beginPath(); g.moveTo(...last); g.lineTo(...p); g.stroke(); last = p;
-  });
-  k.$('#wpen').addEventListener('click', (ev) => {
-    if (ev.target.id === 'wclear') return g.clearRect(0, 0, c.width, c.height);
-    if (!ev.target.dataset.p) return;
-    pen = ev.target.dataset.p;
-    k.$('#wpen').querySelectorAll('[data-p]').forEach((x) => x.setAttribute('aria-pressed', x === ev.target));
-  });
+  window.scoutScore.mount(k);
+  // #tools-score and #tools-board go straight to that part.
+  if (a) k.$({ score: '#tscore', board: '#tboard' }[a])?.scrollIntoView();
 }
 
 // ------------------------------------------------------------------ event info and awards
