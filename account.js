@@ -35,7 +35,9 @@ async function call(path, { method = 'GET', body, token = KEY, headers = {} } = 
   return out;
 }
 
-const keep = (r, username) => write('session', { access: r.access_token, refresh: r.refresh_token, until: Date.now() + r.expires_in * 1000, uid: r.user.id, username });
+// Google accounts have no username. Their address is kept on this device, to show which account is in use.
+const viaGoogle = (u) => (u.app_metadata?.providers || []).includes('google');
+const keep = (r, username) => write('session', { access: r.access_token, refresh: r.refresh_token, until: Date.now() + r.expires_in * 1000, uid: r.user.id, username: viaGoogle(r.user) ? 'Google account' : username, ...(viaGoogle(r.user) && { email: r.user.email || '' }) });
 
 async function token() {
   const s = session();
@@ -289,6 +291,35 @@ async function create(username, password) {
   catch (err) { throw new Error(err.status ? err.message : 'No connection.'); }
   await signIn(u, password);
 }
+// Sign in with Google: Google sends people back here with a one-time code, which only works together with the secret this
+// browser made before leaving (PKCE). The button shows only while Google is switched on in Supabase.
+let googleNote = '', googleBusy = false;
+const googleReady = () => call('/auth/v1/settings').then((r) => { write('google', !!r?.external?.google); return !!r?.external?.google; }, () => !!read('google', false));
+async function google() {
+  const secretCode = Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) => b.toString(16).padStart(2, '0')).join('');
+  const sum = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secretCode)));
+  write('pkce', secretCode);
+  if (read('pkce', '') !== secretCode) throw new Error('This browser blocks storage, so Google sign-in cannot work here.');
+  location.assign(`${URL_}/auth/v1/authorize?${new URLSearchParams({ provider: 'google', redirect_to: location.origin + location.pathname, code_challenge: btoa(String.fromCharCode(...sum)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), code_challenge_method: 's256', prompt: 'select_account' })}`);
+}
+async function googleBack() {
+  const q = new URLSearchParams(location.search), verifier = read('pkce', '');
+  if (!verifier || !(q.has('code') || q.has('error'))) return;
+  drop('pkce');
+  history.replaceState(history.state, '', location.pathname + '#account'); // the code must not stay in the address
+  if (q.has('error')) { googleNote = q.get('error') === 'access_denied' ? 'Google sign-in was cancelled.' : 'Google sign-in did not work. Try again.'; return; }
+  googleBusy = true;
+  try {
+    keep(await call('/auth/v1/token?grant_type=pkce', { method: 'POST', body: { auth_code: q.get('code'), code_verifier: verifier } }), '');
+    drop('expired');
+    await sync();
+  } catch (err) { googleNote = err.status ? 'Google sign-in did not work. Try again.' : 'No connection. Try again when you are online.'; }
+  googleBusy = false;
+  // The first time, stay on the account page to pick a name. After that go straight in.
+  if (session()) location.hash = read('invite', '') ? 'space' : person(session().uid).name ? 'home' : 'account';
+  changed();
+}
+
 // Signing out removes pins and notes from the device, so only do it once they are saved.
 async function signOut() {
   while (running) await new Promise((r) => setTimeout(r, 100));
@@ -308,12 +339,17 @@ async function remove() {
 }
 
 window.addEventListener('online', () => sync().then(() => {}));
+if (typeof location !== 'undefined') googleBack();
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') sync(); });
 // Teammates' changes show up within about 20 seconds while the app is on screen.
 setInterval(() => { if (read('space', null) && !running && navigator.onLine && document.visibilityState === 'visible') sync(true); }, 20000);
 
 window.scoutAccount = {
   user: () => session()?.username || null,
+  email: () => session()?.email || '',
+  google, googleReady,
+  googleKnown: () => !!read('google', false),
+  googleState: () => ({ busy: googleBusy, note: googleNote }),
   expired: () => !session() && !!read('expired', false),
   profile: () => person(session()?.uid),
   person,

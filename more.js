@@ -417,7 +417,7 @@ function teams(a, b, k) {
     const q = tf.q.trim().toLowerCase(), tight = q.replace(/[\s-]/g, ''), grade = grades.includes(k.grade) ? k.grade : '';
     const rows = all.filter((t) => (!grade || t.grade === grade) && (!tf.region || t.region === tf.region) && (!q || t.number.toLowerCase().startsWith(tight) || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q)));
     k.$('#tcount').textContent = `${rows.length.toLocaleString()} ${rows.length === 1 ? 'team' : 'teams'}`;
-    k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${esc(t.number)}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span>${s.skills ? `<em>Skills<i>${s.skills}</i></em>` : ''}</a>`; }).join('') || '<div class="empty">No teams match.</div>')
+    k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${esc(t.number)}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span>${s.skills ? `<em>Skills<i>${s.skills}</i>${k.skillParts(s.skDr, s.skPr)}</em>` : ''}</a>`; }).join('') || '<div class="empty">No teams match.</div>')
       + (rows.length > tf.n ? '<button type="button" class="btn ghost more" id="tmore">Show more</button>' : '');
     k.$('#tmore')?.addEventListener('click', () => { tf.n += 60; draw(); });
   };

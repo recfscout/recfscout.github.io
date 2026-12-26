@@ -39,7 +39,7 @@ const SHAPE = {
   notes: (v) => objects(v, goodNote), pins: strings, cmp: strings, pinlog: (v) => objects(v, (x) => x),
   recent: (v) => v.filter((x) => Array.isArray(x) && x.length === 2), streams: (v) => objects(v, (x) => ({ ...x, added: strings(x.added), marks: (Array.isArray(x.marks) ? x.marks : []).filter(isObj) })),
 };
-const QUIET = ['ui', 'recent', 'theme', 'lengths', 'starts', 'pred', 'watch', 'invite', 'calc', 'board'];
+const QUIET = ['ui', 'recent', 'theme', 'lengths', 'starts', 'pred', 'watch', 'invite', 'calc', 'board', 'myteam', 'nohs'];
 const store = {
   get(k, d) {
     try {
@@ -426,7 +426,7 @@ function trueskillUpdate(m, ratings) {
 function seasonStats() {
   if (S.season) return S.season;
   const st = new Map();
-  const get = (id) => { let s = st.get(id); if (!s) st.set(id, (s = { id, w: 0, l: 0, t: 0, scores: [], oprSum: 0, oprN: 0, oprBest: null, oprLast: null, ccwmSum: 0, ccwmN: 0, dprSum: 0, skills: 0, skillsEv: null, titles: [], events: new Set(), mu: null, sigma: null, tsN: 0 })); return s; };
+  const get = (id) => { let s = st.get(id); if (!s) st.set(id, (s = { id, w: 0, l: 0, t: 0, scores: [], oprSum: 0, oprN: 0, oprBest: null, oprLast: null, ccwmSum: 0, ccwmN: 0, dprSum: 0, skills: 0, skDr: 0, skPr: 0, skillsEv: null, titles: [], events: new Set(), mu: null, sigma: null, tsN: 0 })); return s; };
   for (const [evId] of D.events) {
     const o = eventOPR(evId);
     for (const [t, r] of o) { const s = get(t); s.oprSum += r.opr * r.n; s.oprN += r.n; s.oprBest = Math.max(s.oprBest ?? -Infinity, r.opr); if (r.ccwm != null) { s.ccwmSum += r.ccwm * r.n; s.dprSum += r.dpr * r.n; s.ccwmN += r.n; } }
@@ -459,7 +459,7 @@ function seasonStats() {
     for (const t of ts) get(t).tsN++;
   }
   for (const [t, r] of ratings) { const s = get(t); s.mu = r.mu; s.sigma = Math.sqrt(r.v); }
-  for (const [t, list] of D.skillT) for (const s of list) { const x = get(t); if (s.tot > x.skills) { x.skills = s.tot; x.skillsEv = s.ev; } }
+  for (const [t, list] of D.skillT) for (const s of list) { const x = get(t); if (s.tot > x.skills || (s.tot && s.tot === x.skills && s.pr > x.skPr)) { x.skills = s.tot; x.skillsEv = s.ev; x.skDr = s.dr; x.skPr = s.pr; } }
   for (const s of st.values()) {
     s.opr = s.oprN ? s.oprSum / s.oprN : null;
     s.ccwm = s.ccwmN ? s.ccwmSum / s.ccwmN : null;
@@ -507,7 +507,7 @@ let favRaw, favSet = new Set();
 function isFav(t) {
   let raw = ''; try { raw = localStorage.getItem('scout.notes') || ''; } catch { /* blocked */ }
   if (raw !== favRaw) { favRaw = raw; favSet = new Set(Object.entries(notes()).filter(([, n]) => n.star).map(([k]) => k)); }
-  return favSet.has(t.key) || myProfile().team === t.key;
+  return favSet.has(t.key) || myTeamKey() === t.key;
 }
 const teamLink = (id, opts = {}) => { const t = D.teams.get(id); if (!t) return '?'; const fav = opts.fav !== false && isFav(t) ? ' fav' : ''; return opts.name === false || !t.name ? `<a class="tm${fav}" href="#team-${esc(t.number)}">${esc(t.number)}</a>` : `<a class="tl${fav}" href="#team-${esc(t.number)}"><span class="tm">${esc(t.number)}</span><span class="nm">${esc(t.name)}</span></a>`; };
 const teamChip = (id, me) => { const t = D.teams.get(id); return t ? `<a class="tm ${me && me.includes(id) ? 'me' : ''}" href="#team-${esc(t.number)}">${esc(t.number)}</a>` : ''; };
@@ -523,9 +523,13 @@ const HELP = `<details class="help"><summary>What do these numbers mean?</summar
   <dt>DPR</dt><dd>An estimate of the points opponents score against a team in a match. Lower is better, and it can dip below zero.</dd>
   <dt>CCWM</dt><dd>Points a team adds minus the points it lets opponents score. Above zero is good.</dd>
   <dt>W-L-T</dt><dd>Wins, losses and ties.</dd>
-  <dt>Skills</dt><dd>Best skills challenge score: driver plus programming.</dd></dl></details>`;
+  <dt>Skills</dt><dd>Best skills challenge score at one event: driver plus auto.</dd></dl></details>`;
 const place = (o) => [o.city, o.region].filter(Boolean).join(', ');
-const fig = (v, l) => `<div class="f"><b>${v}</b><span>${esc(l)}</span></div>`;
+const fig = (v, l, more = '') => `<div class="f"><b>${v}</b><span>${esc(l)}</span>${more}</div>`;
+// A skills score always comes with the driver and auto scores it is made of.
+const skillParts = (dr, pr) => `<small class="skp"><span class="dr">Driver ${dr}</span> <span class="pr">Auto ${pr}</span></small>`;
+const skillCell = (tot, dr, pr) => (tot ? `${tot}${skillParts(dr, pr)}` : '–');
+const skillWords = (s) => `${s.skills} (driver ${s.skDr}, auto ${s.skPr})`;
 const starBtn = (t) => `<button class="star" data-act="star" data-team="${t.id}" aria-pressed="${starred(t)}" title="Pin to Home" aria-label="Pin ${esc(t.number)}">★</button>`;
 const pinned = () => store.get('pins', []);
 const pinBtn = (e) => `<button class="star" data-act="pin" data-sku="${esc(e.sku)}" aria-pressed="${pinned().includes(e.sku)}" title="Pin to Home" aria-label="Pin ${esc(e.name)}">★</button>`;
@@ -585,7 +589,9 @@ function gradeSwitch(ids) {
 // ---- Profile: a picture (or initials), a shown name and a team
 const avatar = (p, fallback, big) => `<span class="ava${big ? ' big' : ''}" aria-hidden="true">${p.photo ? `<img src="${esc(p.photo)}" alt="">` : esc([...(p.name || fallback || '?').trim()].slice(0, 1).join('').toUpperCase())}</span>`;
 const myProfile = () => window.scoutAccount?.profile() || { name: '', photo: '', team: '' };
-const myTeam = () => D.teamKey.get(myProfile().team);
+// Your team: from your profile, or picked on Home without an account.
+const myTeamKey = () => myProfile().team || String(store.get('myteam', '') || '');
+const myTeam = () => D.teamKey.get(myTeamKey());
 const PERSON = $('#mebtn').innerHTML;
 function drawMe() { const user = window.scoutAccount?.user(); $('#mebtn').innerHTML = user ? avatar(myProfile(), user) : PERSON; }
 // Shrink a picked picture to a small square. Redrawing it also drops hidden details such as where it was taken.
@@ -650,7 +656,7 @@ function viewHome() {
   const teamRow = (t) => {
     const s = stat(t.id);
     const next = (D.regsT.get(t.id) || []).map((id) => D.events.get(id)).filter((e) => e && !e.played && until(e) >= TODAY).sort((a, b) => (a.start < b.start ? -1 : 1))[0];
-    const facts = [s.rating != null ? `${ratingLabel(t.prog)} ${fmt1(s.rating)}` : '', s.rank ? `Season rank #${s.rank}` : '', s.games && !progCoop(t.prog) ? `${s.w}-${s.l}-${s.t}` : '', s.skills ? `Skills ${s.skills}` : ''].filter(Boolean);
+    const facts = [s.rating != null ? `${ratingLabel(t.prog)} ${fmt1(s.rating)}` : '', s.rank ? `Season rank #${s.rank}` : '', s.games && !progCoop(t.prog) ? `${s.w}-${s.l}-${s.t}` : '', s.skills ? `Skills ${skillWords(s)}` : ''].filter(Boolean);
     return `<div class="pin"><div><a class="tl" href="#team-${esc(t.number)}"><span class="tm">${esc(t.number)}</span> <span>${esc(t.name || '')}</span></a> ${tagP(t.prog)}
       <div class="muted small">${facts.join(' · ') || 'No results yet'}</div>
       ${next ? `<div class="muted small">Next: <a href="#event-${next.id}">${esc(next.name)}</a>, ${esc(fmtDate(next.start))}</div>` : ''}</div>${starBtn(t)}</div>`;
@@ -669,20 +675,22 @@ function viewHome() {
     const e = [...D.events.values()].find((x) => x.sku === key);
     return e ? `<a class="pin" href="#event-${e.id}"><span>${esc(e.name)}</span>${tagP(e.prog)}</a>` : '';
   }).join('');
-  const user = window.scoutAccount?.user(), hello = myProfile().name || user, mine = myTeam();
+  const user = window.scoutAccount?.user(), hello = myProfile().name || (window.scoutAccount?.email() ? '' : user), mine = myTeam();
   view.innerHTML = `
     <section class="welcome">
       <a class="small muted" href="#account">${user ? (mine ? 'Edit profile' : 'Add your team') : 'Sign in to keep your pins'}</a>
-      <h1>${user ? `Ready to scout, ${esc(hello)}` : 'Ready to scout'}</h1>
+      <h1>${hello ? `Ready to scout, ${esc(hello)}` : 'Ready to scout'}</h1>
       <div class="search"><input id="hsearch" type="search" placeholder="Search teams or events" autocomplete="off" aria-label="Search teams and events"><div class="sres" hidden></div></div>
       ${window.scoutMore.tiles(['tools-score', 'tools-board', 'predict', 'jumper'])}
     </section>
     ${D.events.has(watched()?.ev) ? queueBox(watched().ev) : ''}
     <div class="homecol">
       ${recent ? `<details class="panel" ${UI.recentOpen ? 'open' : ''} id="recent"><summary><b>Recent</b></summary>${recent}</details>` : ''}
-      ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}</div>` : ''}
+      ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}${todayLine(mine)}${myProfile().team ? '' : '<button type="button" class="linkbtn small" data-act="unteam">Change team</button>'}</div>`
+        : '<form class="panel" id="tform"><h3>What\'s your team number?</h3><div class="qrow"><input type="text" name="team" maxlength="10" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1898R" aria-label="Team number"><button class="btn">Follow</button></div><p class="small muted" id="tmsg" role="status">Its results and next event stay here on Home.</p></form>'}
+      ${installCard()}
       <div class="panel"><h3>Favorites</h3>${teams.filter((t) => t !== mine).map(teamRow).join('')}${events.map(eventRow).join('') || (teams.length ? '' : '<p class="muted small">★ Star a team or event to pin it here.</p>')}</div>
-      <div class="panel"><h3>World skills rankings</h3>${skillsBoard('ACH', '').slice(0, 3).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${r.tot}</b></div>`).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">All rankings</a></div>
+      <div class="panel"><h3>World skills rankings</h3>${skillsBoard('ACH', '').slice(0, 3).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${skillCell(r.tot, r.dr, r.pr)}</b></div>`).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">All rankings</a></div>
       <div class="panel"><h3>Upcoming</h3><div class="chips">${Object.entries(sets).map(([k, [l]]) => `<button class="chip" data-act="hometab" data-v="${k}" aria-pressed="${k === on}">${l}</button>`).join('')}</div>
         ${sets[on][1].slice(0, 8).map(eventRow).join('') || '<p class="muted small">Nothing here right now.</p>'}<a class="btn ghost more" href="#events" style="text-decoration:none">All events</a></div>
     </div>`;
@@ -690,13 +698,55 @@ function viewHome() {
   bindSearch($('#hsearch'));
 }
 const isHome = () => (location.hash.slice(1) || 'home') === 'home';
+// On the day of an event, one tap to your team's matches there.
+function todayLine(t) {
+  const e = (D.regsT.get(t.id) || []).map((id) => D.events.get(id)).find((x) => x && x.start <= TODAY && until(x) >= TODAY && !cancelled(x));
+  return e ? `<a class="btn today" href="#event-${e.id}">${e.start === until(e) ? 'Today' : 'On now'}: ${esc(e.name)}</a>` : '';
+}
+// Saving the app to the phone. Android browsers offer a button for it; on iPhone people have to do it themselves.
+let installAsk = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installAsk = e; if (D && isHome() && !typing()) rerender(); });
+function installCard() {
+  const iphone = /iPhone|iPad/.test(navigator.userAgent || ''), saved = navigator.standalone || window.matchMedia?.('(display-mode: standalone)').matches;
+  if (saved || store.get('nohs', false) || !store.get('recent', []).length || !(installAsk || iphone)) return '';
+  return `<div class="panel"><h3>Keep Scout on your phone</h3><p class="small muted">${installAsk ? 'It opens like an app and works without wifi.' : 'In Safari, tap Share, then Add to Home Screen. It opens like an app, works without wifi and can send queue alerts.'}</p><div class="qrow">${installAsk ? '<button type="button" class="btn" data-act="install">Install</button>' : ''}<button type="button" class="btn ghost" data-act="nohs">${installAsk ? 'Not now' : 'Got it'}</button></div></div>`;
+}
+
+// Links that show the team or event in chat previews (made by src/scout/pages.ts), then open the app.
+async function share(path, title) {
+  const url = 'https://recfscout.com/' + path;
+  if (navigator.share && window.matchMedia('(pointer:coarse)').matches) { try { await navigator.share({ title, url }); return; } catch (err) { if (err.name === 'AbortError') return; } }
+  try { await navigator.clipboard.writeText(url); toast('Link copied.'); } catch { prompt('Copy this link', url); }
+}
+const SHARE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.500M7.500 7.500 12 3l4.500 4.500M5 12v8.500h14V12"/></svg>';
+const shareBtn = (path, title) => `<button type="button" class="btn ghost sharebtn" data-act="share" data-path="${esc(path)}" data-title="${esc(title)}">${SHARE}Share</button>`;
+
+// An event's teams as a spreadsheet. A cell that starts like a formula gets a ' so a spreadsheet shows it as text.
+const cell = (v) => { let s = v == null ? '' : String(v); if (/^[=+@\t\r]|^-(?![\d.]+$)/.test(s)) s = "'" + s; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+function eventCSV(id) {
+  const o = eventOPR(id), one = (v) => (v == null ? '' : Math.round(v * 10) / 10);
+  const rows = (D.regsE.get(id) || []).filter((t) => D.teams.has(t)).map((id_) => {
+    const t = D.teams.get(id_), s = stat(id_), r = (D.rankE.get(id) || []).find((x) => x.team === id_), n = noteOf(t) || {};
+    return [t.number, t.name, place(t), t.grade, one(s.rating), s.games ? s.w : '', s.games ? s.l : '', s.games ? s.t : '', s.skills || '', s.skills ? s.skDr : '', s.skills ? s.skPr : '', r?.rank, r?.w, r?.l, r?.t, one(o.get(id_)?.opr), (n.tags || []).join('; '), n.text];
+  });
+  return [['Team', 'Name', 'Location', 'Grade', 'TrueSkill', 'Season wins', 'Season losses', 'Season ties', 'Best skills', 'Driver skills', 'Auto skills', 'Event place', 'Event wins', 'Event losses', 'Event ties', 'Event OPR', 'My tags', 'My notes'], ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+}
+function saveCSV(id) {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob(['\ufeff' + eventCSV(id)], { type: 'text/csv;charset=utf-8' }));
+  a.href = url; a.download = `${D.events.get(id).name.replace(/[^\w -]+/g, '').trim().slice(0, 60) || 'event'}.csv`;
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
+
+const GOOGLE = '<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.500c3.540 0 6.710 1.220 9.210 3.600l6.850-6.850C35.900 2.380 30.470 0 24 0 14.620 0 6.510 5.380 2.560 13.220l7.980 6.190C12.430 13.720 17.740 9.500 24 9.500z"/><path fill="#4285F4" d="M46.980 24.550c0-1.570-.15-3.090-.38-4.550H24v9.020h12.940c-.58 2.960-2.260 5.480-4.780 7.180l7.730 6c4.510-4.180 7.090-10.360 7.090-17.650z"/><path fill="#FBBC05" d="M10.530 28.590c-.48-1.450-.76-2.990-.76-4.590s.27-3.140.76-4.590l-7.980-6.190C.92 16.460 0 20.120 0 24c0 3.880.92 7.540 2.560 10.780l7.970-6.190z"/><path fill="#34A853" d="M24 48c6.480 0 11.930-2.130 15.890-5.810l-7.730-6c-2.150 1.450-4.920 2.300-8.160 2.300-6.260 0-11.570-4.220-13.470-9.910l-7.980 6.190C6.510 42.620 14.620 48 24 48z"/></svg>';
 function viewAccount() {
   setNav('account');
   const user = window.scoutAccount?.user();
   const s = window.scoutAccount?.state(), team = window.scoutAccount?.space(), p = myProfile();
+  const g = window.scoutAccount?.googleState?.() || {};
   newPhoto = undefined;
   view.innerHTML = user ? `
-    <div class="head"><div><h1>Account</h1><div class="sub"><span>Signed in as <b class="wrapany">${esc(user)}</b>. Pins and notes follow this account.</span></div></div></div>
+    <div class="head"><div><h1>Account</h1><div class="sub"><span>Signed in as <b class="wrapany">${esc(window.scoutAccount.email() || user)}</b>. Pins and notes follow this account.</span></div></div></div>
+    ${window.scoutAccount.email() && !p.name ? '<p class="panel"><b>You\'re in.</b> Pick a name and your team number below. Teammates see that name, not your Google name or address.</p>' : ''}
     <form class="panel acctbox" id="pform"><h3>Profile</h3>
       <div class="ppic"><span id="pava">${avatar(p, user, 1)}</span><div class="qrow"><label class="btn ghost">${p.photo ? 'Change picture' : 'Add picture'}<input type="file" id="pfile" accept="image/*" class="sr"></label><button type="button" class="btn ghost" id="pclear" ${p.photo ? '' : 'hidden'}>Remove</button></div></div>
       <label>Name<input type="text" name="name" maxlength="40" autocomplete="nickname" value="${esc(p.name)}" placeholder="First name or nickname"></label>
@@ -713,6 +763,9 @@ function viewAccount() {
       <button type="button" class="btn ghost loss" data-act="adelete">Delete account</button>
     </div>` : `
     <div class="head"><div><h1>Sign in</h1><div class="sub">${window.scoutAccount?.expired() ? 'You were signed out because your session ended. Sign in again to keep syncing. Notes on this device are safe.' : 'Keep your pins and notes on every device. The app works without an account.'}</div></div></div>
+    <div class="panel acctbox" id="gbox" ${window.scoutAccount?.googleKnown() ? '' : 'hidden'}><button type="button" class="gbtn" data-act="google" ${g.busy ? 'disabled' : ''}>${GOOGLE}<span>${g.busy ? 'Signing in…' : 'Continue with Google'}</span></button>
+      <p class="loss small" id="gmsg" role="alert">${esc(g.note)}</p>
+      <p class="muted small">New or returning, no password needed. Google gives us your name, email address and picture. Nobody else on the site sees them.</p></div>
     <form class="panel acctbox" id="aform">
       <label>Username<input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
       <label>Password<input type="password" name="password" autocomplete="current-password" required></label>
@@ -720,6 +773,7 @@ function viewAccount() {
       <p class="loss small" id="amsg" role="alert"></p>
       <p class="muted small">New password: 8 or more characters. Don't use your real name as your username. There is no password reset, so save your password. This stores your username, a scrambled copy of your password, your pins, your notes and your profile if you add one. Whoever runs this app can read stored notes.</p>
     </form>`;
+  if (!user) window.scoutAccount?.googleReady().then((on) => { const x = $('#gbox'); if (x) x.hidden = !on; });
   const f = $('#pform'); if (!f) return;
   const hint = () => { const n = f.team.value.trim().toUpperCase(), t = D.teamKey.get(`ACH|${n}`); $('#pteam').innerHTML = !n ? 'Your team gets its own spot on Home.' : t ? `<b class="tm">${esc(t.number)}</b> ${esc([t.name, t.org].filter(Boolean).join(', '))}` : `No Achieve team ${esc(n)} this season.`; };
   const show = () => { $('#pava').innerHTML = avatar({ name: f.elements.name.value, photo: newPhoto ?? p.photo }, user, 1); $('#pclear').hidden = !(newPhoto ?? p.photo); };
@@ -853,7 +907,7 @@ function viewEvent(id, tab) {
   const grade = gradeSwitch(regs);
   evGrade = grade.on;
   view.innerHTML = `
-    <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtRange(e, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${typeTag(e) || (e.qual ? `<span class="pill">${esc(e.qual)}</span>` : '')} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''} ${streamTag(e, true)}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div></div>
+    <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtRange(e, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${typeTag(e) || (e.qual ? `<span class="pill">${esc(e.qual)}</span>` : '')} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''} ${streamTag(e, true)}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div><div>${shareBtn(regs.length || e.played ? `event/${e.sku}/?app` : `#event-${id}`, e.name)}</div></div>
     ${champs.map((c) => `<div class="champ">Champions${champs.length > 1 ? ' · division ' + c.div : ''} ${c.teams.length ? c.teams.map((t) => teamLink(t, { name: false })).join(' ') : '<span>not decided</span>'}<small>${esc(c.detail)}</small></div>`).join('')}
     ${watched()?.ev === id || onNow(e, champs) ? queueBox(id) : e.start > dayFrom(1) && !cancelled(e) ? '<p class="muted small">Queue alerts can be turned on here the day before the event.</p>' : ''}
     <div class="tabs" role="tablist" aria-label="Event pages">${tabs.map(([k, l]) => `<button role="tab" data-act="evt" data-ev="${id}" data-v="${k}" aria-selected="${tab === k}">${esc(l)}</button>`).join('')}</div>
@@ -870,6 +924,7 @@ function viewEvent(id, tab) {
   else if (tab === 'skills') body.innerHTML = upcoming ? signupSkills(id, regs.filter(gradeKeep)) : eventSkills(id);
   else if (tab === 'picklist') body.innerHTML = picklist(id, regs);
   else body.innerHTML = fieldPreview(id, regs.filter(gradeKeep));
+  if (['teams', 'preview'].includes(tab) && regs.length) body.insertAdjacentHTML('beforeend', `<p><button type="button" class="btn ghost" data-act="csv" data-ev="${id}">Download as spreadsheet (CSV)</button></p>`);
 }
 
 function eventTeams(id) {
@@ -882,7 +937,7 @@ function eventTeams(id) {
     { k: 'rank', h: 'Place', n: 1, r: (t) => rk.get(t)?.rank ?? '–', v: (t) => rk.get(t)?.rank, asc: true },
     ...(coop ? [] : [{ k: 'rec', h: 'W-L-T', n: 1, r: (t) => { const r = rk.get(t); return r ? `${r.w}-${r.l}-${r.t}` : '–'; }, v: (t) => rk.get(t)?.w }]),
     { k: 'opr', h: 'OPR', n: 1, r: (t) => fmt1(o.get(t)?.opr), v: (t) => o.get(t)?.opr },
-    { k: 'skills', h: 'Skills', n: 1, r: (t) => (sk.get(t) ? `${sk.get(t).tot}` : '–'), v: (t) => sk.get(t)?.tot },
+    { k: 'skills', h: 'Skills', n: 1, r: (t) => { const x = sk.get(t); return x ? skillCell(x.tot, x.dr, x.pr) : '–'; }, v: (t) => sk.get(t)?.tot },
   ];
   return `<div class="panel">${table(cols, sortTable(teams, cols, key, 'et'), key, 'et')}<p class="muted small" style="margin:10px 0 0">OPR is each team's estimated points contribution per match, solved from qualification scores${coop ? ' (shared partner scores in this cooperative game)' : ''}.</p></div>`;
 }
@@ -975,12 +1030,12 @@ function signupSkills(id, regs) {
   if (!rows.length) return '<div class="empty">None of the signed-up teams has a skills score this season.</div>';
   return `<div class="panel">${table([
     { h: '#', n: 1, r: (r) => r.n }, { h: 'Team', r: (r) => teamLink(r.t.id) },
-    { h: 'Best', n: 1, r: (r) => `<b class="num">${r.tot}</b>` }, { h: 'Driver', n: 1, r: (r) => r.dr || '–' }, { h: 'Prog.', n: 1, hide: 1, r: (r) => r.pr || '–' },
+    { h: 'Best', n: 1, r: (r) => `<b class="num">${r.tot}</b>` }, { h: 'Driver', n: 1, r: (r) => r.dr || '–' }, { h: 'Auto', n: 1, r: (r) => r.pr || '–' },
     { h: 'World', n: 1, r: (r) => `#${r.rank}` }, { h: 'Set at', hide: 1, r: (r) => eventLink(r.ev) },
   ], rows)}<p class="muted small" style="margin:10px 0 0">${regs.length - rows.length} of ${regs.length} signed-up teams have no skills score yet.</p></div>`;
 }
 
-// Skills standings: each team's best single-event total, ties broken by programming.
+// Skills standings: each team's best single-event total, ties broken by auto.
 function skillsBoard(prog, grade) {
   S.sk ??= new Map();
   const key = `${prog}|${grade}`;
@@ -999,7 +1054,7 @@ function skillsBoard(prog, grade) {
 function skillsCard(prog) {
   const inGrade = UI.grade ? skillsBoard(prog, UI.grade) : [];
   const top = (inGrade.length ? inGrade : skillsBoard(prog, '')).slice(0, 5);
-  return `<div class="panel"><h3>Top ${esc(PROG[prog])}${inGrade.length ? ` ${esc(UI.grade.toLowerCase())}` : ''} skills</h3>${top.map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${r.tot}</b></div>`).join('') || '<p class="muted small">No skills scores yet.</p>'}
+  return `<div class="panel"><h3>Top ${esc(PROG[prog])}${inGrade.length ? ` ${esc(UI.grade.toLowerCase())}` : ''} skills</h3>${top.map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${skillCell(r.tot, r.dr, r.pr)}</b></div>`).join('') || '<p class="muted small">No skills scores yet.</p>'}
     <a class="btn ghost more" href="#skills-${prog}">All skills rankings</a></div>`;
 }
 // Skills can be ordered by total, driver or autonomous score; ties fall back to the total.
@@ -1044,7 +1099,7 @@ function fieldPreview(id, regs) {
     { k: 'rating', h: ratingLabel(e.prog), n: 1, r: (r) => fmt1(r.s.rating), v: (r) => r.s.rating },
     { k: 'rank', h: 'Season rank', n: 1, hide: 1, r: (r) => (r.s.rank ? `${r.s.rank}` : '–'), v: (r) => r.s.rank, asc: true },
     ...(coop ? [{ k: 'avg', h: 'Avg score', n: 1, r: (r) => fmt1(r.s.avg), v: (r) => r.s.avg }] : [{ k: 'rec', h: 'W-L-T', n: 1, r: (r) => (r.s.games ? `${r.s.w}-${r.s.l}-${r.s.t}` : '–'), v: (r) => r.s.winPct }]),
-    { k: 'skills', h: 'Skills', n: 1, r: (r) => (r.s.skills ? r.s.skills : '–'), v: (r) => r.s.skills || null },
+    { k: 'skills', h: 'Skills', n: 1, r: (r) => skillCell(r.s.skills, r.s.skDr, r.s.skPr), v: (r) => r.s.skills || null },
     { k: 'note', h: '', r: (r) => { const t = D.teams.get(r.t); const n = noteOf(t); return `${starBtn(t)}${n && n.text ? '<span class="pill">note</span>' : ''}`; } },
   ];
   if (!regs.length) return '<div class="empty">RECFevents.org lists no signed-up teams for this event yet.</div>';
@@ -1062,7 +1117,7 @@ function picklist(id, regs) {
   const items = order.map((k) => D.teamKey.get(k)).filter(Boolean);
   if (!items.length) return '<div class="empty">No registered teams to rank yet.</div>';
   return `<div class="grid2"><div class="panel"><div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px"><h3 style="margin:0">${sp ? `Pick list for ${esc(sp.name)}` : 'Your alliance picklist'}</h3><span><button class="btn ghost" data-act="plcopy" data-ev="${id}">Copy as text</button> <button class="btn ghost" data-act="plreset" data-ev="${id}">Reset to ratings</button></span></div>
-    <div class="pl">${items.map((t, i) => { const s = stat(t.id); const dnp = pl.dnp.includes(t.key); return `<div class="pli ${dnp ? 'dnp' : ''}"><div><a class="tl" href="#team-${esc(t.number)}"><span class="tm">${esc(t.number)}</span> <span class="muted small">${esc(t.name || '')}</span></a><div class="small muted">${ratingLabel(t.prog)} ${fmt1(s.rating)}${s.games ? ` · <span class="nw">${s.w}-${s.l}-${s.t}</span>` : ''}${s.skills ? ` · <span class="nw">skills ${s.skills}</span>` : ''}${noteOf(t)?.text ? ' · ' + esc(noteOf(t).text.slice(0, 60)) : ''}</div></div><div class="acts"><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="top" aria-label="Move ${esc(t.number)} to the top" title="Move to the top" ${i === 0 ? 'disabled' : ''}>⤒</button><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="-1" aria-label="Move ${esc(t.number)} up" ${i === 0 ? 'disabled' : ''}>↑</button><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="1" aria-label="Move ${esc(t.number)} down" ${i === items.length - 1 ? 'disabled' : ''}>↓</button><button class="icon" data-act="pldnp" data-ev="${id}" data-k="${esc(t.key)}" aria-pressed="${dnp}" aria-label="Do not pick ${esc(t.number)}" title="Do not pick">✕</button></div></div>`; }).join('')}</div>
+    <div class="pl">${items.map((t, i) => { const s = stat(t.id); const dnp = pl.dnp.includes(t.key); return `<div class="pli ${dnp ? 'dnp' : ''}"><div><a class="tl" href="#team-${esc(t.number)}"><span class="tm">${esc(t.number)}</span> <span class="muted small">${esc(t.name || '')}</span></a><div class="small muted">${ratingLabel(t.prog)} ${fmt1(s.rating)}${s.games ? ` · <span class="nw">${s.w}-${s.l}-${s.t}</span>` : ''}${s.skills ? ` · <span class="nw">skills ${skillWords(s)}</span>` : ''}${noteOf(t)?.text ? ' · ' + esc(noteOf(t).text.slice(0, 60)) : ''}</div></div><div class="acts"><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="top" aria-label="Move ${esc(t.number)} to the top" title="Move to the top" ${i === 0 ? 'disabled' : ''}>⤒</button><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="-1" aria-label="Move ${esc(t.number)} up" ${i === 0 ? 'disabled' : ''}>↑</button><button class="icon" data-act="plmove" data-ev="${id}" data-k="${esc(t.key)}" data-d="1" aria-label="Move ${esc(t.number)} down" ${i === items.length - 1 ? 'disabled' : ''}>↓</button><button class="icon" data-act="pldnp" data-ev="${id}" data-k="${esc(t.key)}" aria-pressed="${dnp}" aria-label="Do not pick ${esc(t.number)}" title="Do not pick">✕</button></div></div>`; }).join('')}</div>
     <span id="plmsg" class="saved"></span></div>
     <div class="panel"><h3>How to use it</h3><p class="muted small" style="margin:0">The list starts in order of season rating. Move teams up or down as you scout, and mark teams you won't pick with ✕. ${sp ? 'Everyone in your team space sees and edits this same list.' : 'It saves in this browser automatically. Use "Copy as text" to share it with your drive team, or start a <a href="#space">team space</a> to edit it together.'}</p></div></div>`;
 }
@@ -1092,8 +1147,8 @@ function prosCons(t, s) {
   if (!best) cons.push('No skills score this season');
   else {
     judge(best.dr, skills.map((r) => r.dr), () => `Strong driver skills (${best.dr})`, () => `Weak driver skills (${best.dr})`);
-    if (!best.pr) cons.push('No programming skills score');
-    else judge(best.pr, skills.map((r) => r.pr), () => `Strong programming skills (${best.pr})`, () => `Weak programming skills (${best.pr})`);
+    if (!best.pr) cons.push('No auto skills score');
+    else judge(best.pr, skills.map((r) => r.pr), () => `Strong auto skills (${best.pr})`, () => `Weak auto skills (${best.pr})`);
   }
   const scores = s.scores;
   if (scores.length >= 10 && s.avg) {
@@ -1116,6 +1171,11 @@ function prosConsPanel(t, s) {
 }
 
 // ---- Team
+// Every event where the team ran skills, best first.
+function skillsPanel(id) {
+  const rows = (D.skillT.get(id) || []).filter((s) => s.tot > 0 && D.events.has(s.ev)).sort((a, b) => b.tot - a.tot || b.pr - a.pr);
+  return rows.length ? `<div class="panel"><h3>Skills</h3>${table([{ h: 'Event', r: (s) => eventLink(s.ev) }, { h: 'Driver', n: 1, r: (s) => s.dr }, { h: 'Auto', n: 1, r: (s) => s.pr }, { h: 'Total', n: 1, r: (s) => `<b>${s.tot}</b>` }], rows)}</div>` : '';
+}
 function viewTeam(id) {
   setNav('teams');
   const t = D.teams.get(id);
@@ -1128,11 +1188,11 @@ function viewTeam(id) {
   view.innerHTML = `
     <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(t.prog)} ${t.grade ? `<span>${esc(t.grade)}</span>` : ''} <span>${esc(place(t))}</span></div>
       <h1>${esc(t.number)} ${starBtn(t)}</h1><div class="sub" style="font-size:17px;color:var(--ink)">${esc(t.name || '')}${t.org ? ` <span class="muted" style="font-size:15px">${esc(t.org)}</span>` : ''}</div></div>
-      <div><a class="btn ghost" href="#compare-${esc(t.number)}" style="text-decoration:none">Compare</a> <a class="btn ghost" href="#predict-${esc(t.number)}" style="text-decoration:none">Predict</a></div></div>
+      <div><a class="btn ghost" href="#compare-${esc(t.number)}" style="text-decoration:none">Compare</a> <a class="btn ghost" href="#predict-${esc(t.number)}" style="text-decoration:none">Predict</a> ${shareBtn(s.games || s.skills ? `team/${t.number}/?app` : `#team-${t.number}`, `${t.number} ${t.name || ''}`.trim())}</div></div>
     <div class="figs">
       ${fig(fmt1(s.rating), `${ratingLabel(t.prog)}${s.rank ? ` · #${s.rank} of ${s.of}` : ''}`)}
       ${coop ? fig(fmt1(s.avg), 'avg partner score') : fig(s.games ? `${s.w}-${s.l}-${s.t}` : '–', `record${s.games ? ` · ${pct(s.winPct)} win rate` : ''}`)}
-      ${fig(s.skills || '–', `best skills${skillRank ? ` · #${skillRank} in ${PROG[t.prog]}` : ''}`)}
+      ${fig(s.skills || '–', `best skills${skillRank ? ` · #${skillRank} in ${PROG[t.prog]}` : ''}`, s.skills ? skillParts(s.skDr, s.skPr) : '')}
       ${fig(s.titles.length, s.titles.length === 1 ? 'tournament title' : 'tournament titles')}
     </div>
     ${HELP}
@@ -1146,10 +1206,11 @@ function viewTeam(id) {
           { h: 'Place', n: 1, r: (e) => (D.rankE.get(e.id) || []).find((r) => r.team === id)?.rank ?? '–' },
           ...(coop ? [] : [{ h: 'W-L-T', n: 1, r: (e) => { const r = (D.rankE.get(e.id) || []).find((x) => x.team === id); return r ? `${r.w}-${r.l}-${r.t}` : '–'; } }]),
           { h: 'OPR', n: 1, r: (e) => fmt1(eventOPR(e.id).get(id)?.opr) },
-          { h: 'Skills', n: 1, hide: 1, r: (e) => (D.skillE.get(e.id) || []).find((x) => x.team === id)?.tot ?? '–' },
+          { h: 'Skills', n: 1, hide: 1, r: (e) => { const x = (D.skillE.get(e.id) || []).find((y) => y.team === id); return x ? skillCell(x.tot, x.dr, x.pr) : '–'; } },
           { h: '', r: (e) => (s.titles.includes(e.id) ? '<span class="pill gold">Champion</span>' : '') },
         ], past) : '<p class="muted">No results yet this season.</p>'}
         ${up.length ? `<h3 style="margin-top:16px">Registered for</h3>${up.map((e) => `<a class="evrow" href="#event-${e.id}"><time>${esc(fmtRange(e))}</time><span><b>${esc(e.name)}</b><small>${esc(place(e))}</small></span>${streamTag(e)}</a>`).join('')}` : ''}</div>
+        ${skillsPanel(id)}
         ${past.length ? `<div class="panel"><h3>Matches</h3>${past.map((e) => { const em = ms.filter((m) => m.ev === e.id); return em.length ? `<details ${e === past[0] ? 'open' : ''}><summary style="cursor:pointer;font-weight:600;padding:6px 0">${esc(e.name)} <span class="muted small">${count(em.length, 'match', 'matches')}</span></summary>${matchTable(em, [id])}</details>` : ''; }).join('')}</div>` : ''}
       </div>
       <div class="panel" style="position:sticky;top:84px"><h3>Your scouting notes</h3>
@@ -1260,7 +1321,7 @@ function viewRegion(region) {
   const cols = [
     { k: 'n', h: '#', n: 1, r: (s) => s.n },
     { k: 'team', h: 'Team', r: (s) => teamLink(s.id), v: (s) => D.teams.get(s.id).number, asc: true },
-    { k: 'skills', h: 'Skills', n: 1, r: (s) => s.skills || '–', v: (s) => s.skills || null },
+    { k: 'skills', h: 'Skills', n: 1, r: (s) => skillCell(s.skills, s.skDr, s.skPr), v: (s) => s.skills || null },
     { k: 'rating', h: 'TrueSkill', n: 1, r: (s) => (s.rating == null ? '–' : `<b>${fmt1(s.rating)}</b>`), v: (s) => s.rating },
     { k: 'rec', h: 'W-L-T', n: 1, r: (s) => (s.games ? `${s.w}-${s.l}-${s.t}` : '–'), v: (s) => (s.games ? s.winPct : null) },
   ];
@@ -1293,7 +1354,7 @@ function viewRankings(by) {
   const cols = [
     { k: 'rank', h: '#', n: 1, r: (s) => place_.get(s.id) ?? '–', v: (s) => place_.get(s.id), asc: true },
     { k: 'team', h: 'Team', r: (s) => teamLink(s.id), v: (s) => D.teams.get(s.id).number, asc: true },
-    ...(board === 'rating' ? [num('rating', 'TrueSkill'), rec(), num('opr', 'OPR', 1), num('dpr', 'DPR', 1, true), { k: 'skills', h: 'Skills', n: 1, hide: 1, r: (s) => s.skills || '–', v: (s) => s.skills || null }]
+    ...(board === 'rating' ? [num('rating', 'TrueSkill'), rec(), num('opr', 'OPR', 1), num('dpr', 'DPR', 1, true), { k: 'skills', h: 'Skills', n: 1, hide: 1, r: (s) => skillCell(s.skills, s.skDr, s.skPr), v: (s) => s.skills || null }]
       : [...(board === 'opr' ? [num('opr', 'OPR'), num('dpr', 'DPR', 0, true)] : [num('dpr', 'DPR', 0, true), num('opr', 'OPR')]), num('rating', 'TrueSkill', 1), rec(1), { k: 'n', h: 'Matches', n: 1, hide: 1, r: (s) => s.oprN, v: (s) => s.oprN }]),
   ];
   const sorted = sortTable(rows, cols, key, 'rk');
@@ -1375,6 +1436,8 @@ function viewCompare(seed) {
     ['Avg score', (t) => stat(t.id).avg, (t, v) => fmt1(v)],
     ['High score', (t) => stat(t.id).high, (t, v) => fmt0(v)],
     ['Best skills', (t) => stat(t.id).skills || null, (t, v) => fmt0(v)],
+    ['Driver skills', (t) => (stat(t.id).skills ? stat(t.id).skDr : null), (t, v) => fmt0(v)],
+    ['Auto skills', (t) => (stat(t.id).skills ? stat(t.id).skPr : null), (t, v) => fmt0(v)],
     ['Titles', (t) => stat(t.id).titles.length, (t, v) => v],
     ['Events', (t) => stat(t.id).events.size, (t, v) => v],
     ['Your ratings', (t) => { const r = noteOf(t)?.r || {}; const v = Object.values(r); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; }, (t, v) => (v == null ? '–' : `${fmt1(v)} / 5`)],
@@ -1459,7 +1522,7 @@ function route() {
   return viewHome();
 }
 // What the pages in more.js may use, and src/scout/pages.ts, which makes the pages for search engines.
-const kit = { toast, get grade() { return UI.grade || ''; }, set grade(v) { UI.grade = v; UI.rkPage = UI.skPage = 0; saveUI(); }, busy: () => typing() || [...view.querySelectorAll('input[type=text]')].some((x) => x.value !== x.defaultValue), $, esc, avatar, typeTag, view, store, setNav, stat, seasonStats, skillsBoard, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, count, fmtWhen, copyText, HELP, cancelled, eventOPR, champions, rerender: () => rerender(), get D() { return D; } };
+const kit = { toast, get grade() { return UI.grade || ''; }, set grade(v) { UI.grade = v; UI.rkPage = UI.skPage = 0; saveUI(); }, busy: () => typing() || [...view.querySelectorAll('input[type=text]')].some((x) => x.value !== x.defaultValue), $, esc, avatar, typeTag, view, store, setNav, stat, seasonStats, skillsBoard, skillParts, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, count, fmtWhen, copyText, HELP, cancelled, eventOPR, champions, rerender: () => rerender(), get D() { return D; } };
 
 const typing = () => view.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
 // A way to find the same control again after the page is drawn anew, so keyboard users keep their place.
@@ -1561,6 +1624,12 @@ document.addEventListener('click', (e) => {
     return copyText(`${D.events.get(ev).name} picklist\n${items.join('\n')}`, $('#plmsg'));
   }
   if (act === 'crm') { store.set('cmp', store.get('cmp', []).filter((k) => k !== b.dataset.k)); return viewCompare(); }
+  if (act === 'share') return share(b.dataset.path, b.dataset.title);
+  if (act === 'csv') return saveCSV(+b.dataset.ev);
+  if (act === 'unteam') { store.set('myteam', ''); rerender(); return $('#tform input')?.focus(); }
+  if (act === 'nohs') { store.set('nohs', true); return rerender(); }
+  if (act === 'install') { const ask = installAsk; installAsk = null; ask?.prompt(); return rerender(); }
+  if (act === 'google') { b.disabled = true; return window.scoutAccount.google().catch((err) => { b.disabled = false; $('#gmsg').textContent = err.message; }); }
   if (act === 'ncopy') return copyText(JSON.stringify({ recfScoutNotes: 1, notes: notes(), pins: pinned() }), $('#imsg'));
   if (act === 'nimport') {
     try { const v = JSON.parse($('#nimport').value), inc = isObj(v.notes) ? v.notes : isObj(v) ? v : {}, all = notes(), pins = strings(v.pins);
@@ -1687,6 +1756,19 @@ document.addEventListener('submit', (e) => {
     () => { location.hash = store.get('invite', '') || location.hash === '#space' ? 'space' : 'home'; },
     (err) => { go.textContent = was; buttons.forEach((x) => (x.disabled = false)); if ($('#amsg')) $('#amsg').textContent = err.message; },
   );
+});
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'tform') return;
+  e.preventDefault();
+  const n = e.target.team.value.trim().toUpperCase().replace(/[\s-]/g, '');
+  if (!D.teamKey.has(`ACH|${n}`)) { $('#tmsg').textContent = `No Achieve team ${n} this season.`; return; }
+  if (store.set('myteam', `ACH|${n}`)) { document.activeElement?.blur(); rerender(); }
+});
+// Pressing / goes to search, as on many sites.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName) || !$('#drawer').hidden) return;
+  const x = $('#hsearch') || $('#gsearch'); if (!x.offsetParent) return;
+  e.preventDefault(); x.focus();
 });
 const unsaved = () => $('#pform')?.dataset.dirty || [...view.querySelectorAll('textarea')].some((x) => x.value !== x.defaultValue);
 // Redraw when another device's changes arrive, unless someone is typing.

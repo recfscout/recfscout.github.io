@@ -1,5 +1,5 @@
 /* Keeps a copy of the app and the season data so it opens with slow or no wifi. */
-const CACHE = 'scout-v36';
+const CACHE = 'scout-v37';
 const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'score.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'data.json'];
 
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
@@ -18,7 +18,9 @@ const tell = async () => { for (const c of await self.clients.matchAll()) c.post
 async function save(req, res) {
   if (res.ok || res.type === 'opaque') {
     const copy = res.clone();
-    try { await (await caches.open(CACHE)).put(req, copy); } catch { /* no room to save it: what arrived still works */ }
+    // The app is one page whatever follows the ?, so it is kept once, and a sign-in code never is.
+    const at = req.url.startsWith(self.registration.scope) ? req.url.split('?')[0] : req;
+    try { await (await caches.open(CACHE)).put(at, copy); } catch { /* no room to save it: what arrived still works */ }
   }
   return res;
 }
