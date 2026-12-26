@@ -121,16 +121,23 @@ function minutesLate(m) {
   return by > 5 && by < 240 ? Math.round(by / 5) * 5 : 0;
 }
 
-// Where the team stands in one division's qualification schedule.
+// A league plays over many evenings and can start numbering again on each, so there the day comes first.
+const spread = (times) => { const t = times.filter(Boolean); return t.length > 1 && Math.max(...t) - Math.min(...t) > 3 * 86400000; };
+// Where the team stands in one division: in qualifying, and once the bracket is up, in eliminations. There every series plays
+// its first game first; the others may never be needed, so they are not counted. supabase/functions/alerts does the same.
+const STAGE = { 16: 0, 6: 1, 3: 2, 4: 3, 5: 4, 15: 4 };
 function queuePlace(matches, team) {
-  const quals = matches.filter((m) => m.round === 2).sort((a, b) => a.instance - b.instance || a.matchnum - b.matchnum);
-  let last = -1;
-  quals.forEach((m, i) => { if (m.scored) last = i; });
-  const next = quals.findIndex((m, i) => i > last && onTeam(m, team));
+  const at = (m) => (m.scheduled && Date.parse(m.scheduled + 'Z')) || 0, teams = (m) => m.alliances.some((a) => a.teams.length);
+  const quals = matches.filter((m) => m.round === 2), days = spread(quals.map(at)), day = (m) => (days ? Math.floor(at(m) / 86400000) : 0);
+  quals.sort((a, b) => day(a) - day(b) || a.instance - b.instance || a.matchnum - b.matchnum);
+  const over = quals.filter((m) => m.scored).length * 4 >= quals.length || matches.some((m) => m.round in STAGE && m.scored);
+  const elims = matches.filter((m) => over && m.round in STAGE && m.matchnum === 1 && teams(m)).sort((a, b) => STAGE[a.round] - STAGE[b.round] || a.instance - b.instance);
+  const list = elims.length ? elims : quals, last = list.findLastIndex((m) => m.scored);
+  const next = list.findIndex((m, i) => i > last && !m.scored && onTeam(m, team) && !(elims.length && matches.some((x) => x.round === m.round && x.instance === m.instance && x.scored)));
   return {
-    posted: quals.some((m) => m.alliances.some((a) => a.teams.length)),
-    mine: quals.some((m) => onTeam(m, team)),
-    next: next < 0 ? null : { m: quals[next], ahead: next - last - 1, started: last >= 0, late: last < 0 ? 0 : minutesLate(quals[last + 1]) },
+    posted: quals.some(teams) || elims.length > 0,
+    mine: quals.concat(elims).some((m) => onTeam(m, team)),
+    next: next < 0 ? null : { m: list[next], ahead: next - last - 1, started: last >= 0 || (elims.length > 0 && !list[next].scheduled), late: last < 0 ? 0 : minutesLate(list[last + 1]) },
   };
 }
 
@@ -280,7 +287,7 @@ function queuePanel(ev, team = '') {
   const regs = D.regsE.get(ev) || [], s = qStatus;
   const line = !s ? 'Checking the schedule…'
     : s.next ? `Next: ${s.next.m.name} · ${queueDetail(s.next, w.team)}`
-    : s.mine ? 'No qualification matches left.'
+    : s.mine ? 'No match coming up. If you get another one, you are told.'
     : s.posted ? 'This team is not in the schedule. Check the number.'
     : s.failed ? 'Could not reach RECF.' : 'Waiting for the match schedule to be posted.';
   const push = pushOn() ? 'You get "go queue", your results and new schedules on this device, also when it is locked. Alerts stop by themselves after the event.'
@@ -625,6 +632,12 @@ const crowned = (ev) => champions(ev).map((c) => (c.teams.length && !(c.w >= 2) 
 // matches past it, into the next round, or done with its series. Before the final one win ends a series (this season in all but
 // 5 of 943), and the spare games RECF lists are never played, unless the event has played on after a win before.
 const ROUND_ORDER = { 1: 0, 2: 1, 16: 2, 6: 2, 3: 3, 4: 4, 5: 5, 15: 5 };
+// Matches in the order they are played: by round, and in eliminations every first game before any second.
+const playOrder = (ms) => {
+  const stage = (m) => ROUND_ORDER[m.round] ?? 2, quals = ms.filter((m) => m.round === 2 && goodTime(m)), days = spread(quals.map((m) => Date.parse(m.time + 'Z')));
+  const day = (m) => (days && m.round === 2 && goodTime(m) ? m.time.slice(0, 10) : '');
+  return ms.slice().sort((x, y) => stage(x) - stage(y) || (day(x) < day(y) ? -1 : day(x) > day(y) ? 1 : 0) || (x.round === 2 ? x.inst - y.inst || x.num - y.num : x.num - y.num || x.inst - y.inst));
+};
 function coming(ev) {
   S.coming ??= new Map();
   if (S.coming.has(ev)) return S.coming.get(ev);
@@ -632,7 +645,10 @@ function coming(ev) {
   const won = new Set(crowned(ev).filter((c) => c.teams.length).map((c) => c.div));
   for (const div of new Set(all.map((m) => m.div))) {
     const ms = all.filter((m) => m.div === div), scored = ms.filter((m) => m.scored);
-    const stage = Math.max(0, ...scored.map((m) => ROUND_ORDER[m.round] ?? 2)), quals = ms.filter((m) => m.round === 2), last = quals.findLastIndex((m) => m.scored);
+    // Once RECF lists who plays whom in eliminations, alliances have been picked, so qualifying is over
+    // (with a quarter of it played at least: before that, a bracket is a mistake).
+    const quals = playOrder(ms.filter((m) => m.round === 2)), bracket = quals.filter((m) => m.scored).length * 4 >= quals.length && ms.some((m) => m.round !== 2 && m.red.length && m.blue.length) ? 2 : 0;
+    const stage = Math.max(bracket, ...scored.map((m) => ROUND_ORDER[m.round] ?? 2)), last = quals.findLastIndex((m) => m.scored);
     const wins = (m) => { const w = scored.filter((x) => x.round === m.round && x.inst === m.inst), red = w.filter((x) => x.rs > x.bs).length, blue = w.filter((x) => x.rs < x.bs).length; return [Math.max(red, blue), red + blue]; };
     const long = scored.some((m) => [3, 4, 6].includes(m.round) && wins(m)[1] >= 2), decided = (m) => wins(m)[0] >= (long || m.round === 5 ? 2 : 1);
     if (!won.has(div)) for (const m of ms) if (!m.scored && (m.red.length || m.blue.length) && isAhead(m) && (ROUND_ORDER[m.round] ?? 2) >= stage && (m.round === 2 ? quals.indexOf(m) > last - 3 : m.round === 16 || !decided(m))) out.add(m);
@@ -644,7 +660,7 @@ function coming(ev) {
 function upNext(ev) {
   const all = D.byEvent.get(ev) || [], still = coming(ev), out = [];
   for (const div of new Set([...still].map((m) => m.div))) {
-    const stage = (m) => ROUND_ORDER[m.round] ?? 2, ms = all.filter((m) => m.div === div && m.round !== 1).sort((x, y) => stage(x) - stage(y) || (x.round === 2 ? 0 : x.num - y.num || x.inst - y.inst)), last = ms.findLastIndex((m) => m.scored);
+    const ms = playOrder(all.filter((m) => m.div === div && m.round !== 1)), last = ms.findLastIndex((m) => m.scored);
     out.push(ms.find((m, i) => i > last && still.has(m)) || ms.find((m) => still.has(m)));
   }
   return out;
@@ -822,12 +838,12 @@ function sortTable(rows, cols, key, id) {
   const c = cols.find((x) => x.k === key) || cols[0];
   return rows.slice().sort((a, b) => { const x = c.v(a), y = c.v(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (x < y ? -1 : x > y ? 1 : 0) * (c.asc ? 1 : dir) * flip; });
 }
-function table(cols, rows, sortKey, id) {
+function table(cols, rows, sortKey, id, me) {
   const head = (c) => {
     const on = sortKey && sortKey === c.k, up = on && !!c.asc !== !!UI.rev?.[id];
     return `<th class="${c.n ? 'n' : ''} ${c.hide ? 'hide-s' : ''} ${on ? 'on' : ''} ${up ? 'up' : ''}" ${c.v && id ? `data-sort="${c.k}" aria-sort="${on ? (up ? 'ascending' : 'descending') : 'none'}"` : ''}>${c.v && id ? `<button type="button" class="thb">${esc(c.h)}</button>` : esc(c.h)}</th>`;
   };
-  return `<div class="scroll"><table data-tbl="${id || ''}"><thead><tr>${cols.map(head).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td class="${c.n ? 'n' : ''} ${c.hide ? 'hide-s' : ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  return `<div class="scroll"><table data-tbl="${id || ''}"><thead><tr>${cols.map(head).join('')}</tr></thead><tbody>${rows.map((r) => `<tr${me && r.team === me ? ' class="mine"' : ''}>${cols.map((c) => `<td class="${c.n ? 'n' : ''} ${c.hide ? 'hide-s' : ''}">${c.r(r)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 
 // ------------------------------------------------------------------ views
@@ -844,12 +860,15 @@ const PARENT = { event: 'events', team: 'teams', region: 'regions', insights: 't
 const pageAt = (hash) => { const [name, a] = (hash || '#home').slice(1).split('-'); return ['event', 'team', 'jumper', 'tools'].includes(name) && a ? `${name}-${a}` : name; };
 let cameFrom = null; // the page a link was followed from, for team and event pages
 function setNav(name) {
+  // While your team is at an event, the phone's bottom bar has it in the place of Tools, which stays in the menu.
+  const mine = myTeam(), day = !!mine && !!eventToday(mine.id);
+  document.body.classList.toggle('eventday', day);
   document.querySelectorAll('[data-nav]').forEach((a) => {
-    const on = a.dataset.nav === name || (!!a.closest('.links') && a.dataset.nav === (name.startsWith('tools-') ? 'tools' : PARENT[name]));
+    const on = a.dataset.nav === name || (!!a.closest('.links') && !(day && name === 'today') && a.dataset.nav === (name.startsWith('tools-') ? 'tools' : PARENT[name]));
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   const [page, a] = location.hash.slice(1).split('-'), up = (page === 'jumper' || page === 'tools') && a ? page : PARENT[page];
-  const to = (page === 'team' || page === 'event') && cameFrom ? cameFrom : up ? { href: '#' + up, label: NAMES[up] } : null;
+  const to = (page === 'team' || page === 'event') && cameFrom ? cameFrom : up && !(day && page === 'today') ? { href: '#' + up, label: NAMES[up] } : null;
   $('#crumb').hidden = !to;
   if (to) { $('#crumb').href = to.href; $('#crumb').textContent = to.label; }
 }
@@ -1252,9 +1271,9 @@ function eventTeams(id) {
   return `<div class="panel">${table(cols, sortTable(teams, cols, key, 'et'), key, 'et')}<p class="muted small" style="margin:10px 0 0">OPR is each team's estimated points contribution per match, solved from qualification scores${coop ? ' (shared partner scores in this cooperative game)' : ''}.</p></div>`;
 }
 
-function eventRankings(id) {
+function eventRankings(id, me) {
   const rs = (D.rankE.get(id) || []).filter((r) => gradeKeep(r.team)).sort((a, b) => a.div - b.div || a.rank - b.rank);
-  if (!rs.length) return '<div class="empty">No rankings published for this event.</div>';
+  if (!rs.length) return '<div class="empty">No rankings yet for this event.</div>';
   const coop = eventCoop(id);
   const has = (x) => rs.some((r) => r[x]); // most events publish these as zero for everyone
   const cols = [
@@ -1263,7 +1282,7 @@ function eventRankings(id) {
     { k: 'avg', h: 'Avg pts', n: 1, r: (r) => fmt1(r.avg) },
   ];
   const cuts = D.cut.get(id), note = cuts ? `<p class="muted small">Qualifying ended early, after ${cuts.map((c) => `Q${c[0]}`).join(' and ')}. ${cuts.map((c) => `Q${c[1]} to Q${c[2]}`).join(' and ')} were entered as 0–0 but never played, so the ties RECF lists for them are left out here. Places are RECF's own.</p>` : '';
-  return `<div class="panel">${note}${table(cols, rs)}</div>`;
+  return `<div class="panel">${note}${table(cols, rs, '', '', me)}</div>`;
 }
 
 // Not over by the calendar. Times can be wrong, so a planned time only rules a match out half a day later, and never when it is
@@ -1313,7 +1332,7 @@ const streamTag = (e, link) => { if (!hasVideo(e.id)) return ''; const clips = w
 const hasVideo = (id) => window.scoutMore.hasVideo(id, kit);
 
 let matchQ = '';
-function eventMatches(id) {
+function eventMatches(id, own) {
   seasonStats();
   const all = (D.byEvent.get(id) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length));
   if (!all.length && D.events.get(id).start && lastDay(D.events.get(id)) < dayFrom(-1)) return '<div class="empty">No match schedule was published for this event.</div>';
@@ -1321,7 +1340,7 @@ function eventMatches(id) {
   const called = all.filter((m) => m.scored && m.pre != null && !isCoop(m) && m.rs !== m.bs);
   const right = called.filter((m) => (m.rs > m.bs) === (m.pre >= 0.5)).length;
   const note = [called.length ? `The pick called ${right} of ${called.length} results before they were played.` : '', coming(id).size ? PREDICTED() : '', all.some(goodTime) ? `Times are the planned start, in your time zone${ZONE ? ` (${ZONE})` : ''}.` : '', called.length && called.length < all.length ? 'A dash under Pick means there was too little history to call it.' : ''].filter(Boolean).join(' ');
-  return `<div class="bar-row"><span id="mnext"></span><input type="text" id="mq" data-ev="${id}" placeholder="Filter by team" value="${esc(matchQ)}" aria-label="Show one team's matches"><span class="muted small">${note}</span></div><div id="mbody" class="stackv" data-ev="${id}"></div>`;
+  return `<div class="bar-row"><span id="mnext"></span>${own ? `<button type="button" class="chip" data-act="mown" data-v="${esc(own)}" aria-pressed="${matchQ.toUpperCase() === own}">Only ${esc(own)}</button>` : ''}<input type="text" id="mq" data-ev="${id}" placeholder="Filter by team" value="${esc(matchQ)}" aria-label="Show one team's matches"><span class="muted small">${note}</span></div><div id="mbody" class="stackv" data-ev="${id}"></div>`;
 }
 function renderMatches(id) {
   const box = $('#mbody'); if (!box) return;
@@ -1331,18 +1350,18 @@ function renderMatches(id) {
   const mine = q ? (D.regsE.get(id) || []).find((t) => D.teams.get(t)?.number.toUpperCase() === q) : null;
   const all = (D.byEvent.get(id) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length) && (!q || m.red.concat(m.blue).some((t) => D.teams.get(t)?.number.toUpperCase().startsWith(q))));
   const groups = [['Qualification matches', all.filter((m) => m.round === 2)], ...[[16, 'Round robin'], [15, 'Finals (top teams)'], [6, 'Round of 16'], [3, 'Quarterfinals'], [4, 'Semifinals'], [5, 'Finals']].map(([r, l]) => [l, all.filter((m) => m.round === r)])];
-  const me = mine ? [mine] : (D.regsE.get(id) || []).filter((t) => D.teams.has(t) && isFav(D.teams.get(t)));
+  const me = mine ? [mine] : (D.regsE.get(id) || []).filter((t) => D.teams.has(t) && (isFav(D.teams.get(t)) || t === +$('.tdtabs')?.dataset.team));
   box.innerHTML = groups.filter(([, ms]) => ms.length).map(([l, ms]) => {
     const divs = [...new Set(ms.map((m) => m.div))];
     return divs.map((d) => `<div class="panel"><h3>${esc(l)}${divs.length > 1 ? ` · division ${d}` : ''} <span class="muted small">${ms.filter((m) => m.div === d).length}</span></h3>${matchTable(ms.filter((m) => m.div === d), me)}</div>`).join('');
   }).join('') || '<div class="empty">No matches for that team number.</div>';
 }
 
-function eventSkills(id) {
+function eventSkills(id, me) {
   const by = SK_SORT[UI.esSort] ? UI.esSort : 'tot';
   const rows = skillSort((D.skillE.get(id) || []).filter((s) => D.teams.has(s.team) && s.tot > 0 && gradeKeep(s.team)).sort((a, b) => b.tot - a.tot || b.pr - a.pr), by).map(ranked(by));
-  if (!rows.length) return '<div class="empty">No skills scores published for this event.</div>';
-  return `<div class="panel">${table([{ h: '#', n: 1, r: (s) => s.n }, { h: 'Team', r: (s) => teamLink(s.team) }, { k: 'dr', h: 'Driver', n: 1, v: 1, r: (s) => s.dr || '–' }, { k: 'pr', h: 'Auto', n: 1, v: 1, r: (s) => s.pr || '–' }, { k: 'tot', h: 'Total', n: 1, v: 1, r: (s) => `<b>${s.tot}</b>` }], rows, by, 'es')}</div>`;
+  if (!rows.length) return '<div class="empty">No skills scores yet for this event.</div>';
+  return `<div class="panel">${table([{ h: '#', n: 1, r: (s) => s.n }, { h: 'Team', r: (s) => teamLink(s.team) }, { k: 'dr', h: 'Driver', n: 1, v: 1, r: (s) => s.dr || '–' }, { k: 'pr', h: 'Auto', n: 1, v: 1, r: (s) => s.pr || '–' }, { k: 'tot', h: 'Total', n: 1, v: 1, r: (s) => `<b>${s.tot}</b>` }], rows, by, 'es', me)}</div>`;
 }
 
 // Before an event: the season-best skills of everyone signed up.
@@ -1523,14 +1542,23 @@ function eventToday(id) {
   const left = (e) => [...coming(e.id)].some((m) => m.red.includes(id) || m.blue.includes(id));
   return on.find(left) || on.sort((a, b) => (a.start > b.start ? -1 : 1))[0] || null;
 }
-// The team's next match at an event, how many qualification matches are played before it, and when it will likely start.
+// The team's next match at an event, how many matches are played before it, and when it will likely start. In eliminations only
+// a first game can be counted down to.
 function nextFor(ev, id) {
-  const still = coming(ev), stage = (m) => ROUND_ORDER[m.round] ?? 2, first = [...still].find((m) => m.red.includes(id) || m.blue.includes(id));
+  const still = coming(ev), first = [...still].find((m) => m.red.includes(id) || m.blue.includes(id));
   if (!first) return null;
-  const ms = (D.byEvent.get(ev) || []).filter((m) => m.div === first.div && m.round !== 1).sort((x, y) => stage(x) - stage(y) || x.num - y.num || x.inst - y.inst);
-  const last = ms.findLastIndex((m) => m.scored), mine = ms.filter((m) => still.has(m) && (m.red.includes(id) || m.blue.includes(id)));
-  const m = mine.find((x) => ms.indexOf(x) > last) || mine[0], late = lateness(ev), at = goodTime(m) ? Date.parse(m.time + 'Z') : null;
-  return { m, mine, red: m.red.includes(id), started: last >= 0, ahead: m.round === 2 ? Math.max(0, ms.indexOf(m) - last - 1) : null, up: upNext(ev).includes(m), at, late: at && dayOf(m) === TODAY ? late : 0 };
+  const ms = playOrder((D.byEvent.get(ev) || []).filter((m) => m.div === first.div && m.round !== 1)), mine = ms.filter((m) => still.has(m) && (m.red.includes(id) || m.blue.includes(id)));
+  const last = ms.findLastIndex((m) => m.scored), m = mine.find((x) => ms.indexOf(x) > last) || mine[0], qual = m.round === 2, at = goodTime(m) ? Date.parse(m.time + 'Z') : null;
+  const line = qual ? ms : ms.filter((x) => x.round !== 2 && x.num === 1), done = line.findLastIndex((x) => x.scored), ahead = line.includes(m) ? Math.max(0, line.indexOf(m) - done - 1) : null;
+  return { m, mine, red: m.red.includes(id), started: done >= 0 || (!qual && (!at || at - Date.now() < 30 * 60000)), ahead, up: upNext(ev).includes(m), at, late: at && dayOf(m) === TODAY ? lateness(ev) : 0 };
+}
+// How the team's last elimination series went, for when nothing is listed for it any more.
+function lastSeries(ev, id) {
+  const played = playOrder((D.byEvent.get(ev) || []).filter((m) => m.round !== 1 && m.round !== 2 && m.scored && !isCoop(m) && (m.red.includes(id) || m.blue.includes(id)))), m = played.at(-1);
+  if (!m) return null;
+  let us = 0, them = 0;
+  for (const x of played) if (x.round === m.round && x.inst === m.inst && x.rs !== x.bs) { if ((x.rs > x.bs) === x.red.includes(id)) us++; else them++; }
+  return { round: { 16: 'the round robin', 6: 'the round of 16', 3: 'the quarterfinals', 4: 'the semifinals', 5: 'the final', 15: 'the final' }[m.round], won: us > them, tied: us === them };
 }
 function todayTeam(t, ev) {
   const x = D.teams.get(t), r = (D.rankE.get(ev) || []).find((k) => k.team === t), s = stat(t), n = noteOf(x);
@@ -1546,39 +1574,46 @@ function todayNow(ev, id) {
   let top;
   if (n) {
     const { m, red } = n, us = red ? m.red : m.blue, them = red ? m.blue : m.red, est = guess(m), queue = n.started && n.ahead != null && n.ahead <= QUEUE_AHEAD;
-    const wait = n.ahead == null ? (n.up ? 'Up next' : 'Coming up') : n.ahead ? `${queue ? 'Go queue, ' : ''}${count(n.ahead, 'match', 'matches')} before yours` : n.started ? 'Go queue, you\'re up next' : 'First match of the event';
+    const wait = n.ahead == null ? (n.up ? 'Go queue, you\'re up next' : 'Coming up') : n.ahead ? `${queue ? 'Go queue, ' : ''}${count(n.ahead, 'match', 'matches')} before yours` : n.started ? 'Go queue, you\'re up next' : m.round === 2 ? 'First match of the event' : 'First elimination match';
+    const mins = n.at ? Math.round((n.at + n.late * 60000 - Date.now()) / 60000) : 0, soon = n.at && dayOf(m) === TODAY && mins > 0 && mins <= 180 ? `In about ${mins < 60 ? `${mins} min` : `${Math.floor(mins / 60)} h${mins % 60 ? ` ${mins % 60} min` : ''}`}` : '';
     const team = (x) => D.teams.has(x) && x !== id;
     top = `<section class="panel tday" aria-label="Next match">
-      <p class="tdwait${queue || n.up ? ' go' : ''}">${esc(wait)}</p>
+      <p class="tdtop"><b class="tdwait${queue || n.up ? ' go' : ''}">${esc(wait)}</b> ${soon ? `<span>${soon}</span>` : ''}</p>
       <div class="tdmain"><div><b>${esc(matchName(m))}</b><span>${m.round === 2 ? 'Next match' : esc({ 6: 'Round of 16', 3: 'Quarterfinal', 4: 'Semifinal', 5: 'Final' }[m.round] || 'Next match')}</span></div>
-        ${n.at ? `<div><b>${esc(fmtTime(n.at + n.late * 60000))}</b><span>${dayOf(m) !== TODAY ? esc(fmtDate(dayOf(m))) : n.late ? `Likely start, planned ${esc(fmtTime(n.at))}` : 'Planned start'}</span></div>` : ''}
+        ${n.at ? `<div><b>${esc(fmtTime(n.at + n.late * 60000))}</b><span>${dayOf(m) !== TODAY ? esc(fmtDate(dayOf(m))) : n.late ? `Planned ${esc(fmtTime(n.at))}` : 'Planned start'}</span></div>` : ''}
         ${m.field ? `<div><b>${esc(m.field)}</b><span>Field</span></div>` : ''}</div>
       <div class="tdsides"><div class="tds ${red ? 'red' : 'blue'}"><h3>You're ${red ? 'red' : 'blue'}${us.some(team) ? ', with' : ''}</h3>${us.filter(team).map((x) => todayTeam(x, ev)).join('')}</div>
         ${them.length ? `<div class="tds ${red ? 'blue' : 'red'}"><h3>Against ${red ? 'blue' : 'red'}</h3>${them.filter(team).map((x) => todayTeam(x, ev)).join('')}</div>` : ''}</div>
       ${est && !isCoop(m) ? `<p class="tdodds"><b class="${(red ? est.p : 1 - est.p) >= 0.495 ? 'win' : 'loss'}">${pct(red ? est.p : 1 - est.p)}</b> chance to win. Predicted score ${fmt0(red ? est.rs : est.bs)}–${fmt0(red ? est.bs : est.rs)}.</p>` : ''}</section>`;
   } else {
-    const quals = [...coming(ev)].filter((m) => m.round === 2).length, elims = all.some((m) => m.round !== 2), won = crowned(ev).some((c) => c.teams.includes(id));
+    const quals = [...coming(ev)].filter((m) => m.round === 2).length, elims = all.some((m) => m.round !== 2), won = crowned(ev).some((c) => c.teams.includes(id)), s = lastSeries(ev, id), open = !crowned(ev).some((c) => c.teams.length);
+    let picks = false;
     const [h, p] = won ? ['Champions!', `${t.number} won this event.`]
       : lastDay(e) < TODAY ? ['This event is over', mine.length ? 'Here is how it went.' : `No matches of ${t.number} were published.`]
       : eventType(e) === 'skills' ? ['Skills only', 'This event has no matches. Skills scores show here as RECF gets them.']
       : !all.length ? ['No match schedule yet', 'Once RECF has it, your next match shows here.']
       : !mine.length ? ['Not in the schedule', `${t.number} isn't in this event's matches. Check the team number.`]
-      : quals ? ['Your qualification matches are done', `${count(quals, 'match', 'matches')} left before alliance selection.`]
-      : !elims ? ['Qualifying is done', 'Alliance selection comes next.'] : ['Your matches are done', 'No more matches are scheduled for you here.'];
-    top = `<section class="panel tday"><h2>${esc(h)}</h2><p class="muted">${esc(p)}</p></section>`;
+      : quals ? (picks = true, ['Your qualification matches are done', e.kind === 'league' ? 'No more are listed for you right now.' : `${count(quals, 'match', 'matches')} left before alliance selection. Good time to check your picklist.`])
+      : !elims ? (picks = true, ['Qualifying is done', e.kind === 'league' ? 'No more matches are listed right now.' : 'Alliance selection comes next. Phones aren\'t allowed there, so write your picks down.'])
+      : !s ? ['Your matches are done', `${t.number} isn't in the eliminations.`]
+      : s.won && open ? ['You\'re through!', `You won in ${s.round}. Your next match shows here once RECF has it.`]
+      : s.tied && open ? ['That one was a tie', 'It is played again. The match shows here once RECF has it.']
+      : ['Your matches are done', `${t.number} lost in ${s.round}.`];
+    top = `<section class="panel tday"><h2>${esc(h)}</h2><p class="muted">${esc(p)}</p>${picks ? `<a class="btn" href="#today-${ev}-${esc(t.number)}-picklist">Open the picklist</a>` : ''}</section>`;
   }
   return `${top}<div class="figs">
     ${fig(r ? `#${r.rank}` : '–', r ? `rank of ${rows.filter((x) => x.div === r.div).length}` : 'rank')}
-    ${eventCoop(ev) ? '' : fig(r ? `${r.w}-${r.l}-${r.t}` : '–', 'qualification record')}
-    ${fig(r?.avg ? fmt1(r.avg) : '–', 'average score')}
-    ${fig(sk?.tot || '–', 'skills here', sk?.tot ? skillParts(sk.dr, sk.pr) : '')}</div>`;
+    ${eventCoop(ev) ? '' : fig(r ? `${r.w}-${r.l}-${r.t}` : '–', 'record')}
+    ${fig(r?.avg ? fmt1(r.avg) : '–', 'avg score')}
+    ${fig(sk?.tot || '–', 'skills')}</div>`;
 }
 function todayMatches(ev, id) {
   const n = nextFor(ev, id), rest = (n?.mine || []).filter((m) => m !== n.m), done = (D.byTeam.get(id) || []).filter((m) => m.ev === ev && m.round !== 1 && m.scored).reverse();
-  return `${rest.length ? `<div class="panel"><h3>After that</h3>${matchTable(rest, [id], id)}</div>` : ''}${done.length ? `<div class="panel"><h3>Played</h3>${matchTable(done, [id])}</div>` : ''}`;
+  return `${rest.length ? `<div class="panel"><h3>${n.up || n.ahead != null ? 'After that' : 'Also listed'}</h3>${matchTable(rest, [id], id)}</div>` : ''}${done.length ? `<div class="panel"><h3>Played</h3>${matchTable(done, [id])}</div>` : ''}`;
 }
+const TODAY_TABS = [['', 'Now'], ['matches', 'Schedule'], ['rankings', 'Rankings'], ['skills', 'Skills'], ['picklist', 'Picklist']];
 const teamForm = (say) => `<form class="panel" id="tform"><h3>What's your team number?</h3><div class="qrow"><input type="text" name="team" maxlength="10" required autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="1898R" aria-label="Team number"><button class="btn">Follow</button></div><p class="small muted" id="tmsg" role="status">${say}</p></form>`;
-function viewToday(a, b) {
+function viewToday(a, b, tab = '') {
   setNav('today');
   const t = b ? teamAt(b) : myTeam(), e = a ? D.events.get(+a) : t && eventToday(t.id);
   if (a && !e) return notFound('event');
@@ -1595,11 +1630,20 @@ function viewToday(a, b) {
     return;
   }
   follow([e.id]);
-  view.innerHTML = `${head(`<a href="#team-${esc(t.number)}">${esc(t.number)}</a> at <a href="#event-${e.id}">${esc(e.name)}</a>`)}${liveTag(e.id)}
-    <div class="stackv"><div id="tdnow" data-ev="${e.id}" data-team="${t.id}">${todayNow(e.id, t.id)}</div>
-    <div class="tdlinks"><a class="btn ghost" href="#event-${e.id}-rankings">Rankings</a><a class="btn ghost" href="#event-${e.id}-matches">Schedule</a><a class="btn ghost" href="#event-${e.id}-picklist">Picklist</a><a class="btn ghost" href="#tools-board">Whiteboard</a></div>
-    ${watched()?.ev === e.id || onNow(e, crowned(e.id)) ? queueBox(e.id, t.number) : ''}
-    <div id="tdmatches" class="stackv">${todayMatches(e.id, t.id)}</div></div>`;
+  if (!TODAY_TABS.some(([k]) => k === tab)) tab = '';
+  evGrade = '';
+  const at = (x, k = tab) => `#today-${e.id}-${esc(x.number)}${k ? `-${k}` : ''}`, regs = (D.regsE.get(e.id) || []).filter((x) => D.teams.has(x));
+  // Schools often bring several teams: 1898A, 1898G and 1898R are a tap apart.
+  const club = /^\d+/.exec(t.number)?.[0], sisters = club ? regs.map((x) => D.teams.get(x)).filter((x) => x !== t && /^\d+/.exec(x.number)?.[0] === club).sort((x, y) => (x.number < y.number ? -1 : 1)) : [];
+  const body = tab === 'matches' ? eventMatches(e.id, t.number) : tab === 'rankings' ? eventRankings(e.id, t.id) : tab === 'skills' ? eventSkills(e.id, t.id) : tab === 'picklist' ? picklist(e.id, regs)
+    : `<div class="stackv"><div id="tdnow" data-ev="${e.id}" data-team="${t.id}">${todayNow(e.id, t.id)}</div>
+      ${watched()?.ev === e.id || onNow(e, crowned(e.id)) ? queueBox(e.id, t.number) : ''}
+      <div id="tdmatches" class="stackv">${todayMatches(e.id, t.id)}</div>
+      <div class="tdlinks"><a class="btn ghost" href="#tools-board">Whiteboard</a><a class="btn ghost" href="#tools-score">Score calculator</a>${hasVideo(e.id) ? `<a class="btn ghost" href="#jumper-${e.id}">Livestream</a>` : ''}</div></div>`;
+  view.innerHTML = `<div class="tdhead"><div><h1><a href="#team-${esc(t.number)}">${esc(t.number)}</a></h1>${sisters.length ? `<div class="tdsis" role="group" aria-label="Other teams of ${esc(club)}">${sisters.map((x) => `<a class="chip" href="${at(x)}" aria-label="${esc(x.number)}">${esc(x.number.slice(club.length) || x.number)}</a>`).join('')}</div>` : ''}</div><a href="#event-${e.id}">${esc(e.name)}</a></div>
+    <div class="tdbar"><div class="tabs tdtabs" role="tablist" aria-label="Tournament mode" data-team="${t.id}">${TODAY_TABS.map(([k, l]) => `<a role="tab" href="${at(t, k)}" aria-selected="${k === tab}">${l}</a>`).join('')}</div></div>
+    ${liveTag(e.id)}${body}`;
+  if (tab === 'matches') renderMatches(e.id);
 }
 // Lateness and what comes next also change while nothing new is played, so this part is looked at again with every check.
 function drawToday() {
@@ -1938,14 +1982,14 @@ function route() {
   const [name, a, b] = h.split('-');
   window.scrollTo(0, 0);
   drawMe();
-  if (name === 'event' && +a !== matchEv) { matchQ = ''; matchEv = +a; } // the team filter lasts while you are on one event
+  if ((name === 'event' || (name === 'today' && a)) && +a !== matchEv) { matchQ = ''; matchEv = +a; } // the team filter lasts while you are on one event
   document.body.classList.remove('home');
   const team = ['team', 'compare', 'predict'].includes(name) ? teamAt(a) : null;
   if (name === 'team' && team && a !== team.number) history.replaceState(history.state, '', `#team-${team.number}`); // so what gets shared keeps working
   const seen = name === 'team' ? team?.key : name === 'event' ? D.events.get(+a)?.sku : null;
   if (seen) store.set('recent', [[name, seen], ...store.get('recent', []).filter((x) => x[1] !== seen)].slice(0, 6));
   if (Object.hasOwn(window.scoutMore.pages, name)) return window.scoutMore.pages[name](a, b, kit);
-  if (name === 'today') return viewToday(a, b);
+  if (name === 'today') return viewToday(a, b, h.split('-')[3]);
   if (name === 'event') return viewEvent(+a, b);
   if (name === 'team') return viewTeam(team?.id);
   if (name === 'rankings') return viewRankings(a);
@@ -2035,6 +2079,7 @@ document.addEventListener('click', (e) => {
   if (act === 'evclear') { evShown = 40; evQ = evMonth = evDay = ''; UI.evType = UI.evRegion = UI.grade = ''; saveUI(); return rerender(); }
   if (act === 'evtab') { evShown = 40; evMonth = evDay = ''; UI.evTab = b.dataset.v; saveUI(); return rerender(); }
   if (act === 'evt') { location.hash = `event-${b.dataset.ev}-${b.dataset.v}`; return; }
+  if (act === 'mown') { matchQ = matchQ.toUpperCase() === b.dataset.v ? '' : b.dataset.v; $('#mq').value = matchQ; b.setAttribute('aria-pressed', !!matchQ); return renderMatches(+$('#mbody').dataset.ev); }
   if (act === 'mnext') {
     if (matchQ) { matchQ = ''; $('#mq').value = ''; renderMatches(+$('#mq').dataset.ev); }
     return view.querySelector('.upnext')?.scrollIntoView({ block: 'center' });
@@ -2070,7 +2115,7 @@ document.addEventListener('click', (e) => {
   if (act === 'nsave' && team) { if (edited()) saveText(); else noteSaved(true); return; }
   if (act === 'plmove' || act === 'pldnp' || act === 'plreset') {
     const ev = +b.dataset.ev, regs = (D.regsE.get(ev) || []).filter((t) => D.teams.has(t));
-    if (act === 'plreset') { const was = store.get('pl.' + ev, { order: [], dnp: [] }); if (store.set('pl.' + ev, { order: [], dnp: [] })) toast('Pick list reset to ratings.', () => { store.set('pl.' + ev, was); if (location.hash.startsWith(`#event-${ev}-picklist`)) rerender(); }); return rerender(); }
+    if (act === 'plreset') { const was = store.get('pl.' + ev, { order: [], dnp: [] }); if (store.set('pl.' + ev, { order: [], dnp: [] })) toast('Pick list reset to ratings.', () => { store.set('pl.' + ev, was); if (/-picklist$/.test(location.hash)) rerender(); }); return rerender(); }
     const pl = store.get('pl.' + ev, { order: [], dnp: [] });
     const ranked = regs.slice().sort((x, y) => (stat(y).rating ?? -1e9) - (stat(x).rating ?? -1e9)).map((t) => D.teams.get(t).key);
     const order = pl.order.filter((k) => ranked.includes(k)).concat(ranked.filter((k) => !pl.order.includes(k)));
