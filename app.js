@@ -1,4 +1,4 @@
-/* RECF Scout: scouting app over RECF results. All stats are computed in the browser from data.json. */
+/* RECF Scout: scouting app over RECF results. All stats are computed in the browser from season.json. */
 {
 'use strict';
 
@@ -39,7 +39,7 @@ const SHAPE = {
   notes: (v) => objects(v, goodNote), pins: strings, cmp: strings, pinlog: (v) => objects(v, (x) => x),
   recent: (v) => v.filter((x) => Array.isArray(x) && x.length === 2), streams: (v) => objects(v, (x) => ({ ...x, added: strings(x.added), marks: (Array.isArray(x.marks) ? x.marks : []).filter(isObj) })),
 };
-const QUIET = ['ui', 'recent', 'theme', 'lengths', 'starts', 'pred', 'watch', 'invite', 'calc', 'board', 'myteam', 'nohs'];
+const QUIET = ['ui', 'recent', 'theme', 'lengths', 'starts', 'pred', 'watch', 'invite', 'calc', 'board', 'myteam', 'nohs', 'live'];
 const store = {
   get(k, d) {
     try {
@@ -83,19 +83,34 @@ const watched = () => {
 };
 const watching = (ev) => { const w = watched(); return !!w?.team && (ev == null || w.ev === ev); };
 
+// No extra headers: with one, the browser sends a question ahead of every request, which doubles them.
+let recfRest = 0;
 async function recf(path) {
-  const res = await fetch(RECF_API + path, { headers: { Authorization: 'Bearer ' }, signal: window.AbortSignal?.timeout?.(15000) });
+  if (Date.now() < recfRest) throw new Error('RECF asked for fewer requests');
+  const res = await fetch(RECF_API + path, { signal: window.AbortSignal?.timeout?.(15000) });
+  if (res.status === 429) recfRest = Date.now() + 120000;
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
-async function divisionMatches(ev, div) {
+async function recfList(path) {
   const rows = [];
   for (let page = 1; page <= 4; page++) {
-    const r = await recf(`/events/${ev}/divisions/${div}/matches?per_page=250&page=${page}`);
+    const r = await recf(`${path}?per_page=250&page=${page}`);
     rows.push(...r.data);
-    if (page >= (r.meta?.last_page || 1)) break;
+    rows.cut = page < (r.meta?.last_page || 1); // there is more than we read
+    if (!rows.cut) break;
   }
   return rows;
+}
+// The queue alert and the live results below often want the same matches, so an answer is used for both.
+const matchLists = new Map();
+function divisionMatches(ev, div) {
+  const k = `${ev}/${div}`, had = matchLists.get(k);
+  if (had && Date.now() - had.at < 15000) return had.list;
+  const list = recfList(`/events/${ev}/divisions/${div}/matches`);
+  matchLists.set(k, { at: Date.now(), list });
+  list.catch(() => matchLists.delete(k));
+  return list;
 }
 const isTeam = (x, team) => x.team.code?.toUpperCase() === team;
 const onTeam = (m, team) => m.alliances.find((a) => a.teams.some((x) => isTeam(x, team)));
@@ -151,6 +166,7 @@ async function checkQueue() {
   }
   qBusy = false;
   drawQueue();
+  pump();
 }
 function queueDetail(n, team) {
   const side = onTeam(n.m, team);
@@ -238,13 +254,181 @@ function drawQueue() {
 }
 const queueBox = (ev) => `<div class="panel qpanel" id="qpanel" data-ev="${ev}">${queuePanel(ev)}</div>`;
 
+// ------------------------------------------------------------------ live results
+// The published results can be hours old. While someone looks at an event that is on, or at a team playing in one, the app
+// asks RECF itself about that event, and puts its schedule, scores, rankings and skills in place of the published ones.
+// It asks only while the page is in view, and less often when nothing is being played or RECF doesn't answer.
+const LIVE_EVERY = 30000, LIVE_SLOW = 300000, SKILLS_EVERY = 180000;
+let base; // the published results, before anything live is put in
+const live = new Map(); // event id -> { at, m, r, s, names }: rows as in data.json, but with RECF's own team ids
+const asked = new Map(); // event id -> { tried, ok, fails, long, divs, divsAt, scored, ranksAt, ranksWait, skillsWait }
+const unloaded = new Set(); // events with news that isn't in D yet
+let following = [], liveTimer, liveBusy = false, undrawn = false;
+
+const canLive = (e) => !!e?.start && !cancelled(e) && e.start <= dayFrom(1) && lastDay(e) >= dayFrom(-1);
+function livePace(e) {
+  const near = (D.byEvent.get(e.id) || []).some((m) => m.time && Math.abs(Date.parse(m.time + 'Z') - Date.now()) < 3 * 3600000);
+  const today = e.kind !== 'league' && e.start <= TODAY && lastDay(e) >= TODAY;
+  const over = e.divs.size > 0 && crowned(e.id).filter((c) => c.teams.length).length >= e.divs.size;
+  return (near || today) && !over ? LIVE_EVERY : LIVE_SLOW;
+}
+// How long until this event may be asked about again. Every failure in a row doubles the wait, up to 8 minutes.
+function liveWait(ev) {
+  const a = asked.get(ev);
+  if (!D.events.has(ev)) return LIVE_SLOW;
+  return a?.tried ? a.tried + (a.long ? 3600000 : a.fails ? Math.min(LIVE_EVERY * 2 ** a.fails, 480000) : livePace(D.events.get(ev))) - Date.now() : 0;
+}
+
+const liveIds = (al, names) => (al?.teams || []).filter((x) => !x.sitting).map(({ team }) => { names[team.id] = [team.code, team.name]; return team.id; });
+// One match as a row of data.json (see src/scout/export.ts). Places in the schedule without teams or a score are left out.
+function liveMatch(ev, m, names) {
+  const [a, b] = m.alliances || [], red = liveIds(a, names), blue = liveIds(b, names);
+  return m.scored || red.length || blue.length ? [ev, m.division.id, m.round, m.instance, m.matchnum, m.scored ? 1 : 0, a?.score ?? null, b ? b.score : null, red, blue, m.scheduled ?? null, m.field ?? null] : null;
+}
+// Fetches what is due for one event. What fails keeps the rows we have: `missed` says that some matches did.
+async function askRecf(ev) {
+  const a = asked.get(ev), had = live.get(ev), names = { ...had?.names }, now = Date.now();
+  if (!a.divs?.length || now - a.divsAt > 600000) {
+    try { a.divs = (await recf(`/events/${ev}`)).divisions.map((d) => d.id); a.divsAt = now; } catch (err) { if (!a.divs?.length) throw err; }
+  }
+  const old = base.matches.filter((x) => x[0] === ev), played = (rows) => (rows || []).filter((x) => x[5]).length;
+  let m = [], { r, s } = had || {}, missed = 0;
+  a.long = false;
+  for (const div of a.divs) {
+    try {
+      const list = await divisionMatches(ev, div);
+      if (list.cut) a.long = true;
+      for (const x of list) { const row = liveMatch(ev, x, names); if (row) m.push(row); }
+    } catch { missed++; m.push(...(had?.m || old).filter((x) => x[1] === div)); }
+  }
+  if (missed && missed === a.divs.length) throw new Error('no matches');
+  // A few events fill their list with thousands of empty places. We don't read that far, so what was published is more complete.
+  // Nor are results we have traded for an answer that is empty or has lost scores: RECF has wiped finished events before.
+  const scored = played(m), before = Math.max(played(old), played(had?.m)), worse = a.long || !m.length || scored < Math.min(before, Math.max(1, before - 3));
+  if (worse) m = had?.m;
+  // Without these the matches are still worth showing, so they are tried again a little later.
+  if (a.divs.length && !worse && now > (a.ranksWait || 0) && (scored !== a.scored || now - (a.ranksAt || 0) > LIVE_SLOW)) {
+    a.ranksWait = now + 60000;
+    try {
+      const list = [];
+      for (const div of a.divs) for (const k of await recfList(`/events/${ev}/divisions/${div}/rankings`)) {
+        names[k.team.id] = [k.team.code, k.team.name];
+        list.push([ev, k.division.id, k.team.id, k.rank, k.wins ?? 0, k.losses ?? 0, k.ties ?? 0, k.wp ?? 0, k.ap ?? 0, k.sp ?? 0, Math.round((k.average_points ?? 0) * 10) / 10]);
+      }
+      if (list.length) r = list;
+      a.scored = scored; a.ranksAt = now; a.ranksWait = 0;
+    } catch { /* later */ }
+  }
+  if (a.divs.length && !worse && now > (a.skillsWait || 0)) {
+    a.skillsWait = now + SKILLS_EVERY;
+    try {
+      const best = new Map();
+      for (const x of await recfList(`/events/${ev}/skills`)) {
+        const i = { driver: 2, programming: 3 }[x.type], row = best.get(x.team.id) || [ev, x.team.id, 0, 0];
+        if (i) row[i] = Math.max(row[i], x.score);
+        names[x.team.id] = [x.team.code, x.team.name]; best.set(x.team.id, row);
+      }
+      if (best.size) s = [...best.values()];
+    } catch { /* later */ }
+  }
+  const news = JSON.stringify([m, r, s]) !== JSON.stringify([had?.m, had?.r, had?.s]);
+  live.set(ev, { at: worse && had ? had.at : Date.now(), m, r, s, names });
+  if (news) store.set('live', Object.fromEntries([...live].sort((x, y) => y[1].at - x[1].at).slice(0, 3)));
+  return { news, missed };
+}
+// The published results with the live ones in place. A team RECF knows but the published results don't may be listed there
+// under a temporary id, so it is looked up by number.
+function withLive(raw) {
+  const events = new Set(raw.events.map((e) => e[0])), since = Date.parse(raw.generated_at) - 900000; // published results can be this much older than their date
+  for (const [ev, x] of live) if (!(x.at > since) || !events.has(ev)) live.delete(ev);
+  if (!live.size) return raw;
+  const teams = [...raw.teams], known = new Set(teams.map((t) => t[0])), byNumber = new Map(teams.map((t) => [String(t[1]).toUpperCase(), t[0]]));
+  const team = (names) => (id) => {
+    if (known.has(id)) return id;
+    const [code, name] = names[id] || [String(id)], k = String(code).toUpperCase();
+    if (!byNumber.has(k)) { teams.push([id, code, name ?? null, null, null, null, 'ACH', null]); known.add(id); byNumber.set(k, id); }
+    return byNumber.get(k);
+  };
+  const put = (rows, key, fix) => {
+    const over = new Set([...live].filter(([, x]) => x[key]).map(([ev]) => ev));
+    return over.size ? [...rows.filter((x) => !over.has(x[0])), ...[...live].flatMap(([, x]) => (x[key] || []).map((row) => fix(row, team(x.names))))] : rows;
+  };
+  const matches = put(raw.matches, 'm', (x, t) => x.map((v, i) => (i === 8 || i === 9 ? v.map(t) : v)));
+  return {
+    ...raw, matches, teams,
+    rankings: put(raw.rankings, 'r', (x, t) => x.map((v, i) => (i === 2 ? t(v) : v))),
+    skills: put(raw.skills, 's', (x, t) => x.map((v, i) => (i === 1 ? t(v) : v))),
+    events: raw.events.map((e) => (live.get(e[0])?.m?.length ? e.map((v, i) => (i === 9 ? true : v)) : e)),
+  };
+}
+const goodLive = (x) => isObj(x) && x.at > 0 && isObj(x.names) && [['m', 12], ['r', 11], ['s', 4]].every(([k, n]) => x[k] == null || (Array.isArray(x[k]) && x[k].every((row) => Array.isArray(row) && row.length === n && (k !== 'm' || (Array.isArray(row[8]) && Array.isArray(row[9]))))));
+for (const [ev, x] of Object.entries(store.get('live', {}))) if (goodLive(x)) live.set(+ev, x);
+
+const settle = () => { if (unloaded.size) { const evs = [...unloaded]; unloaded.clear(); load(base, evs); } };
+// Shows what just came in. Someone who is writing or filtering keeps what they are doing: only the matches are drawn again.
+function freshen() {
+  if (!inUse()) { undrawn = false; return rerender(); }
+  undrawn = true;
+  settle();
+  const box = $('#mbody'), next = $('#nextup');
+  if (box) renderMatches(+box.dataset.ev);
+  if (next) next.innerHTML = nextUp(+next.dataset.team);
+}
+async function pump() {
+  clearTimeout(liveTimer);
+  if (!D || liveBusy || !following.length || document.visibilityState !== 'visible' || !navigator.onLine) return;
+  liveBusy = true;
+  let news = false;
+  for (const ev of following.filter((x) => liveWait(x) <= 0)) {
+    const a = asked.get(ev) || { fails: 0 };
+    asked.set(ev, a); a.tried = Date.now() + Math.random() * 5000; // so the phones at one event don't all ask at once
+    try {
+      const got = await askRecf(ev);
+      if (got.news) { unloaded.add(ev); news = true; }
+      if (got.missed) a.fails++; else { a.fails = 0; a.ok = Date.now(); }
+    } catch { a.fails++; }
+  }
+  liveBusy = false;
+  // Trouble with drawing must not end the checking.
+  try { if ((news || undrawn) && following.length) freshen(); drawLive(); } catch (err) { console.error(err); }
+  clearTimeout(liveTimer);
+  if (following.length) liveTimer = setTimeout(pump, Math.max(1000, Math.min(...following.map(liveWait))));
+}
+// Called for every page that is drawn, with the events it shows that may be on.
+function follow(ids) { following = ids.filter((ev) => canLive(D.events.get(ev))).slice(0, 3); if (following.length) setTimeout(pump, 0); }
+
+function liveLine(ev) {
+  const a = asked.get(ev), x = live.get(ev), late = lateness(ev);
+  if (a?.fails || !navigator.onLine) return `Can't reach RECF right now.${x ? ` Showing results from ${esc(fmtWhen(x.at))}.` : ''}`;
+  if (!a?.ok) return 'Asking RECF for the latest…';
+  if (a.long) return 'This event\'s match list is too long to follow live. It is updated a few times a day.';
+  return `<i></i>Live from RECF, checked at ${esc(fmtTime(a.ok))}${late ? `. Running about ${late} min late` : ''}`;
+}
+const drawLive = () => view.querySelectorAll('[data-live]').forEach((el) => { el.innerHTML = liveLine(+el.dataset.live); });
+const liveTag = (ev) => (canLive(D.events.get(ev)) ? `<p class="livenow" data-live="${ev}">${liveLine(ev)}</p>` : '');
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') pump(); });
+window.addEventListener('online', () => { for (const a of asked.values()) if (a.fails) a.tried = 0; pump(); });
+window.addEventListener('offline', () => drawLive());
+
 // ------------------------------------------------------------------ data model
 let D; // indexes built in load()
 const S = {}; // memoised stats
+const DATA = 'season.json';
 
+// season.json holds the tables of data.json by column, with match times as seconds since the match before (packScoutData() in
+// src/scout/export.ts). This turns it back. The form of data.json itself is taken as it is.
+function unpack(raw) {
+  if (!raw.packed) return raw;
+  const out = { ...raw };
+  for (const k of ['events', 'teams', 'matches', 'rankings', 'skills', 'regs']) out[k] = (raw[k][0] || []).map((_, i) => raw[k].map((c) => c[i]));
+  let at = 0;
+  for (const m of out.matches) if (typeof m[10] === 'number') m[10] = new Date((at += m[10]) * 1000).toISOString().slice(0, 19);
+  return out;
+}
 async function download() {
-  const res = await fetch('data.json');
-  if (!res.ok) throw new Error(`data.json: HTTP ${res.status}`);
+  // A phone going from an older version to this one on bad wifi may have only the older form saved.
+  const res = await fetch(DATA).then((x) => (x.ok ? x : Promise.reject(new Error(`HTTP ${x.status}`)))).catch((err) => fetch('data.json').catch(() => { throw err; }));
+  if (!res.ok) throw new Error(`${DATA}: HTTP ${res.status}`);
   const reader = res.body && res.body.getReader ? res.body.getReader() : null;
   let text;
   if (reader) {
@@ -257,11 +441,13 @@ async function download() {
     }
     chunks.push(dec.decode()); text = chunks.join('');
   } else text = await res.text();
-  return JSON.parse(text);
+  return unpack(JSON.parse(text));
 }
 
-// Builds every index from the downloaded file. Nothing on screen changes until D is replaced at the end.
-function load(raw) {
+// Builds every index from the published results plus the live ones. Nothing on screen changes until D is replaced at the end.
+// When only some events have news, `changed` lists them, and what was worked out for the others is kept.
+function load(raw, changed) {
+  base = raw; raw = withLive(raw);
   // Places are typed by hand at registration, so tidy the spelling before showing or filtering.
   const US = { AL: 'Alabama', AS: 'American Samoa', AZ: 'Arizona', CA: 'California', CT: 'Connecticut', FL: 'Florida', GA: 'Georgia', HI: 'Hawaii', MA: 'Massachusetts', MS: 'Mississippi', NH: 'New Hampshire', NM: 'New Mexico', NY: 'New York', TX: 'Texas', WV: 'West Virginia' };
   const CN = { 'Guang Dong 广东省': 'Guangdong', 'Zhe Jiang 浙江省': 'Zhejiang', '浙江 ZheJiang': 'Zhejiang', '湖北省': 'Hubei', 'Ninh Binh': 'Ninh Bình' };
@@ -317,7 +503,9 @@ function load(raw) {
   const awards = new Map();
   for (const [ev, title, ids] of raw.awards || []) push(awards, ev, { title, teams: ids });
   D = { raw, events, teams, teamKey, matches, byEvent, byTeam, regsE, regsT, rankE, skillE, skillT, cmp, awards, cut, info: raw.info || {}, generated: raw.generated_at };
-  for (const k of Object.keys(S)) delete S[k]; // worked out from the results before these
+  for (const k of Object.keys(S)) if (!changed || !['opr', 'champ'].includes(k)) delete S[k]; // worked out from the results before these
+  for (const ev of changed || []) { S.opr?.delete(ev); S.champ?.delete(ev); }
+  if (!changed) unloaded.clear();
   $('.site-note').textContent = `Unofficial scouting app. Not affiliated with RECF. Results updated ${fmtWhen(raw.generated_at)}.`;
 }
 
@@ -380,10 +568,46 @@ function champions(evId) {
       if (m.rs !== m.bs) wins.get(key(m.rs > m.bs ? m.red : m.blue)).w++;
     }
     const r = [...wins.values()].sort((a, b) => b.w - a.w);
-    if (r[0] && r[0].w > 0 && r[0].w > (r[1]?.w ?? 0)) out.push({ div, teams: r[0].teams, detail: `won final ${r[0].w}-${r[1]?.w ?? 0}` });
+    if (r[0] && r[0].w > 0 && r[0].w > (r[1]?.w ?? 0)) out.push({ div, teams: r[0].teams, detail: `won final ${r[0].w}-${r[1]?.w ?? 0}`, w: r[0].w });
     else out.push({ div, teams: [], detail: 'final undecided' });
   }
   S.champ.set(evId, out); return out;
+}
+
+// The champions while the event may still be on: whoever won the first final isn't champion yet when RECF lists another.
+const crowned = (ev) => champions(ev).map((c) => (c.teams.length && !(c.w >= 2) && (D.byEvent.get(ev) || []).some((m) => m.div === c.div && m.round === 5 && !m.scored && m.red.length && m.blue.length && isAhead(m)) ? { ...c, teams: [], detail: 'final under way' } : c));
+// The matches of an event that are still to be played. One without a score doesn't count when RECF has already moved on: three
+// matches past it, into the next round, or done with its series. Before the final one win ends a series (this season in all but
+// 5 of 943), and the spare games RECF lists are never played, unless the event has played on after a win before.
+const ROUND_ORDER = { 1: 0, 2: 1, 16: 2, 6: 2, 3: 3, 4: 4, 5: 5, 15: 5 };
+function coming(ev) {
+  S.coming ??= new Map();
+  if (S.coming.has(ev)) return S.coming.get(ev);
+  const out = new Set(), all = (D.byEvent.get(ev) || []).filter((m) => m.round !== 1);
+  const won = new Set(crowned(ev).filter((c) => c.teams.length).map((c) => c.div));
+  for (const div of new Set(all.map((m) => m.div))) {
+    const ms = all.filter((m) => m.div === div), scored = ms.filter((m) => m.scored);
+    const stage = Math.max(0, ...scored.map((m) => ROUND_ORDER[m.round] ?? 2)), quals = ms.filter((m) => m.round === 2), last = quals.findLastIndex((m) => m.scored);
+    const wins = (m) => { const w = scored.filter((x) => x.round === m.round && x.inst === m.inst), red = w.filter((x) => x.rs > x.bs).length, blue = w.filter((x) => x.rs < x.bs).length; return [Math.max(red, blue), red + blue]; };
+    const long = scored.some((m) => [3, 4, 6].includes(m.round) && wins(m)[1] >= 2), decided = (m) => wins(m)[0] >= (long || m.round === 5 ? 2 : 1);
+    if (!won.has(div)) for (const m of ms) if (!m.scored && (m.red.length || m.blue.length) && isAhead(m) && (ROUND_ORDER[m.round] ?? 2) >= stage && (m.round === 2 ? quals.indexOf(m) > last - 3 : m.round === 16 || !decided(m))) out.add(m);
+  }
+  S.coming.set(ev, out); return out;
+}
+// The match to be played next in each division: the first one after the latest result. In eliminations every series plays its
+// first game before any plays a second.
+function upNext(ev) {
+  const all = D.byEvent.get(ev) || [], still = coming(ev), out = [];
+  for (const div of new Set([...still].map((m) => m.div))) {
+    const stage = (m) => ROUND_ORDER[m.round] ?? 2, ms = all.filter((m) => m.div === div && m.round !== 1).sort((x, y) => stage(x) - stage(y) || (x.round === 2 ? 0 : x.num - y.num || x.inst - y.inst)), last = ms.findLastIndex((m) => m.scored);
+    out.push(ms.find((m, i) => i > last && still.has(m)) || ms.find((m) => still.has(m)));
+  }
+  return out;
+}
+// How many minutes behind plan an event is running, once it has begun.
+function lateness(ev) {
+  const [m] = upNext(ev);
+  return m && goodTime(m) && (D.byEvent.get(ev) || []).some((x) => x.scored && x.div === m.div && x.round === m.round && goodTime(x) && dayOf(x) === dayOf(m)) ? minutesLate({ scheduled: m.time }) : 0;
 }
 
 // TrueSkill (Herbrich, Minka, Graepel 2006) for two-alliance matches. A rating is a skill
@@ -395,13 +619,25 @@ function cdf(x) {
   const r = t * Math.exp(-z * z - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418 + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
   return x >= 0 ? 1 - r / 2 : r / 2;
 }
-// Skill gap between the alliances in units of the total uncertainty; cdf of it is red's win chance.
+// Skill gap between the alliances in units of the total uncertainty.
 function matchup(red, blue, rating) {
   const all = red.concat(blue).map(rating);
   const c = Math.sqrt(all.reduce((a, r) => a + r.v + TS.beta ** 2, 0));
   const sum = (ids) => ids.reduce((a, t) => a + rating(t).mu, 0);
   return { c, gap: (sum(red) - sum(blue)) / c };
 }
+// `ahead` is how far red is ahead before a match: the TrueSkill gap, and how many points more its teams usually score. cdf() of
+// it is red's win chance. `total` is what all of them usually score. `rating` and `points` give a team's.
+// The two numbers fit the 4,600 decided qualification matches of this season up to December 2026. Judged only by what was
+// known before each match, this picks 66% of the winners. TrueSkill alone picks 64%, and is too sure of itself.
+const edge = (red, blue, rating, points) => {
+  // A missing partner (0) counts as an average team, or the fuller side would look unbeatable.
+  const n = Math.max(red.length, blue.length), full = (ts) => [...ts, ...Array(n - ts.length).fill(0)], sum = (ts) => ts.reduce((a, t) => a + points(t), 0);
+  const r = sum(full(red)), b = sum(full(blue));
+  return { ahead: 0.4 * matchup(full(red), full(blue), rating).gap + 0.03 * (r - b), total: r + b };
+};
+// A few matches say little about a team, so it is counted as if it had also played six as an average one.
+const mixed = (total, n, usual) => (total + 6 * usual) / (n + 6);
 function trueskillUpdate(m, ratings) {
   const before = (t) => ratings.get(t) ?? { mu: TS.mu, v: TS.sigma ** 2 };
   const prior = new Map(m.red.concat(m.blue).map((t) => [t, { mu: before(t).mu, v: before(t).v + TS.tau ** 2 }]));
@@ -426,7 +662,7 @@ function trueskillUpdate(m, ratings) {
 function seasonStats() {
   if (S.season) return S.season;
   const st = new Map();
-  const get = (id) => { let s = st.get(id); if (!s) st.set(id, (s = { id, w: 0, l: 0, t: 0, scores: [], oprSum: 0, oprN: 0, oprBest: null, oprLast: null, ccwmSum: 0, ccwmN: 0, dprSum: 0, skills: 0, skDr: 0, skPr: 0, skillsEv: null, titles: [], events: new Set(), mu: null, sigma: null, tsN: 0 })); return s; };
+  const get = (id) => { let s = st.get(id); if (!s) st.set(id, (s = { id, w: 0, l: 0, t: 0, scores: [], oprSum: 0, oprN: 0, oprBest: null, oprLast: null, ccwmSum: 0, ccwmN: 0, dprSum: 0, skills: 0, skDr: 0, skPr: 0, skillsEv: null, titles: [], events: new Set(), mu: null, sigma: null, tsN: 0, pts: 0 })); return s; };
   for (const [evId] of D.events) {
     const o = eventOPR(evId);
     for (const [t, r] of o) { const s = get(t); s.oprSum += r.opr * r.n; s.oprN += r.n; s.oprBest = Math.max(s.oprBest ?? -Infinity, r.opr); if (r.ccwm != null) { s.ccwmSum += r.ccwm * r.n; s.dprSum += r.dpr * r.n; s.ccwmN += r.n; } }
@@ -438,6 +674,7 @@ function seasonStats() {
   // TrueSkill for head-to-head play, processed in date order.
   const ratings = new Map(); const rating = (t) => ratings.get(t) ?? { mu: TS.mu, v: TS.sigma ** 2 };
   const all = D.matches.filter((m) => m.scored && m.round !== 1).sort(D.cmp);
+  let points = 0, places = 0; // over all teams, for what an average one adds to a match
   // Qualification records come from the event's own rankings where it has them: they count disqualifications and
   // league nights that the match list leaves out. Some events publish only zeros; load() has counted those from the matches.
   const official = new Set();
@@ -454,9 +691,9 @@ function seasonStats() {
     for (const t of m.red) { if (counted(m, t)) continue; const s = get(t); res === 1 ? s.w++ : res === 0 ? s.l++ : s.t++; }
     for (const t of m.blue) { if (counted(m, t)) continue; const s = get(t); res === 0 ? s.w++ : res === 1 ? s.l++ : s.t++; }
     if (!m.red.length || !m.blue.length) continue;
-    if (ts.every((t) => get(t).tsN >= 3)) m.pre = cdf(matchup(m.red, m.blue, rating).gap); // red win chance, taken before this result counted
+    if (ts.every((t) => get(t).tsN >= 3)) m.pre = cdf(edge(m.red, m.blue, rating, (t) => mixed(st.get(t)?.pts ?? 0, st.get(t)?.tsN ?? 0, places ? points / places : 0)).ahead); // red win chance, taken before this result counted
     trueskillUpdate(m, ratings);
-    for (const t of ts) get(t).tsN++;
+    for (const [side, score] of [[m.red, m.rs], [m.blue, m.bs]]) for (const t of side) { const s = get(t); s.pts += score / side.length; s.tsN++; points += score / side.length; places++; }
   }
   for (const [t, r] of ratings) { const s = get(t); s.mu = r.mu; s.sigma = Math.sqrt(r.v); }
   for (const [t, list] of D.skillT) for (const s of list) { const x = get(t); if (s.tot > x.skills || (s.tot && s.tot === x.skills && s.pr > x.skPr)) { x.skills = s.tot; x.skillsEv = s.ev; x.skDr = s.dr; x.skPr = s.pr; } }
@@ -472,6 +709,7 @@ function seasonStats() {
     s.prog = t?.prog;
     s.rating = progCoop(s.prog) ? s.opr : s.tsN >= 4 ? s.mu - 3 * s.sigma : null;
   }
+  S.usual = places ? points / places : 0;
   // Rank within program by rating.
   const byProg = new Map();
   for (const s of st.values()) if (s.rating != null) { if (!byProg.has(s.prog)) byProg.set(s.prog, []); byProg.get(s.prog).push(s); }
@@ -481,15 +719,15 @@ function seasonStats() {
 const stat = (id) => seasonStats().get(id) || { id, w: 0, l: 0, t: 0, games: 0, titles: [], events: new Set(), scores: [] };
 const ratingLabel = (prog) => (progCoop(prog) ? 'OPR' : 'TrueSkill');
 
-// Prediction for an alliance set. Head-to-head: TrueSkill win chance, OPR score estimate. Coop: OPR score.
+// Prediction for a match: both scores and red's win chance. The two scores together come from what these teams usually score, and
+// the difference from the win chance, so the higher score is always the side picked to win. (On this season's qualification
+// matches that is 21 points off per alliance, the same as adding up OPRs, which often pointed the other way.)
 function predict(red, blue) {
-  const o = (t) => { const s = stat(t); return s.oprLast ?? s.opr ?? (s.avg != null ? s.avg / 2 : 0); };
-  const rs = red.reduce((a, t) => a + o(t), 0), bs = blue.reduce((a, t) => a + o(t), 0);
-  if (!blue.length) return { rs };
   const rating = (t) => { const s = stat(t); return s.mu == null ? { mu: TS.mu, v: TS.sigma ** 2 } : { mu: s.mu, v: s.sigma ** 2 }; };
-  // A missing partner counts as an average team, or the fuller side would look unbeatable.
-  const n = Math.max(red.length, blue.length), full = (ids) => [...ids, ...Array(n - ids.length).fill(0)];
-  return { rs, bs, p: cdf(matchup(full(red), full(blue), rating).gap) };
+  const points = (t) => { const s = stat(t); return mixed(s.pts || 0, s.tsN || 0, S.usual); };
+  if (!blue.length) return { rs: red.reduce((a, t) => a + points(t), 0) };
+  const { ahead, total } = edge(red, blue, rating, points);
+  return { rs: Math.max(0, total / 2 + 17.5 * ahead), bs: Math.max(0, total / 2 - 17.5 * ahead), p: cdf(ahead) };
 }
 
 // ------------------------------------------------------------------ notes & picklists (this browser only)
@@ -912,6 +1150,7 @@ function goodTime(m) {
   return !e?.start || (t > parseDay(e.start) - 36 * 3600000 && t < +parseDay(lastDay(e)) + 36 * 3600000);
 }
 // ---- Event
+let redrawing = false, onTabOf = {};
 function viewEvent(id, tab) {
   setNav('events');
   const e = D.events.get(id);
@@ -919,15 +1158,21 @@ function viewEvent(id, tab) {
   const regs = (D.regsE.get(id) || []).filter((t) => D.teams.has(t));
   const upcoming = !e.played;
   const hasSched = (D.byEvent.get(id) || []).some((m) => m.round !== 1 && (m.red.length || m.blue.length));
-  tab = tab || (hasSched ? 'matches' : upcoming ? 'preview' : 'teams');
-  const tabs = [['info', 'Info'], hasSched && ['matches', 'Matches'], !upcoming && ['rankings', 'Rankings'], upcoming && ['preview', 'Signed-up teams'], (upcoming || D.skillE.has(id)) && ['skills', 'Skills'], !upcoming && ['teams', 'Teams'], !upcoming && ['preview', 'Season form'], D.awards.has(id) && ['awards', 'Awards'], ['picklist', 'Picklist']].filter(Boolean);
-  const champs = upcoming ? [] : champions(id);
+  follow([id]);
+  const today = upcoming && !cancelled(e) && e.kind !== 'league' && e.start <= TODAY && lastDay(e) >= TODAY; // its schedule is what people come for
+  // A schedule that arrives while someone reads doesn't take them to another tab.
+  if (!tab && redrawing && onTabOf.ev === id && Date.now() - onTabOf.at > 4000) tab = onTabOf.tab;
+  tab = tab || (hasSched || today ? 'matches' : upcoming ? 'preview' : 'teams');
+  onTabOf = { ev: id, tab, at: redrawing && onTabOf.ev === id ? onTabOf.at : Date.now() };
+  const tabs = [['info', 'Info'], (hasSched || (upcoming && !cancelled(e) && (!e.start || lastDay(e) >= dayFrom(-1)))) && ['matches', 'Matches'], !upcoming && ['rankings', 'Rankings'], upcoming && ['preview', 'Signed-up teams'], (upcoming || D.skillE.has(id)) && ['skills', 'Skills'], !upcoming && ['teams', 'Teams'], !upcoming && ['preview', 'Season form'], D.awards.has(id) && ['awards', 'Awards'], ['picklist', 'Picklist']].filter(Boolean);
+  const champs = upcoming ? [] : crowned(id);
   const grade = gradeSwitch(regs);
   evGrade = grade.on;
   view.innerHTML = `
     <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtRange(e, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${typeTag(e) || (e.qual ? `<span class="pill">${esc(e.qual)}</span>` : '')} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''} ${streamTag(e, true)}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div><div>${shareBtn(regs.length || e.played ? `event/${e.sku}/?app` : `#event-${id}`, e.name)}</div></div>
     ${champs.map((c) => `<div class="champ">Champions${champs.length > 1 ? ' · division ' + c.div : ''} ${c.teams.length ? c.teams.map((t) => teamLink(t, { name: false })).join(' ') : '<span>not decided</span>'}<small>${esc(c.detail)}</small></div>`).join('')}
     ${watched()?.ev === id || onNow(e, champs) ? queueBox(id) : e.start > dayFrom(1) && !cancelled(e) ? '<p class="muted small">Queue alerts can be turned on here the day before the event.</p>' : ''}
+    ${liveTag(id)}
     <div class="tabs" role="tablist" aria-label="Event pages">${tabs.map(([k, l]) => `<button role="tab" data-act="evt" data-ev="${id}" data-v="${k}" aria-selected="${tab === k}">${esc(l)}</button>`).join('')}</div>
     ${['teams', 'rankings', 'skills', 'preview'].includes(tab) ? `<div class="chips">${grade.html}</div>` : ''}
     <div id="evbody"></div>`;
@@ -974,13 +1219,21 @@ function eventRankings(id) {
   return `<div class="panel">${note}${table(cols, rs)}</div>`;
 }
 
-const isAhead = (m) => lastDay(D.events.get(m.ev) || { start: '' }) >= TODAY || (goodTime(m) && dayOf(m) >= TODAY);
+// Not over by the calendar. Times can be wrong, so a planned time only rules a match out half a day later, and never when it is
+// from before the event.
+const isAhead = (m) => !(goodTime(m) && dayOf(m) >= (D.events.get(m.ev)?.start || '') && Date.now() - Date.parse(m.time + 'Z') > 12 * 3600000) && (lastDay(D.events.get(m.ev) || { start: '' }) >= TODAY || (goodTime(m) && dayOf(m) >= TODAY));
 const matchName = (m) => `${ROUND[m.round] || 'M'}${m.round === 1 || m.round === 2 ? m.num : ` ${m.inst}-${m.num}`}`;
 const clock = (m) => (goodTime(m) ? fmtTime(m.time + 'Z') : '–');
-const chance = (p) => `<b class="${p >= 0.5 ? 'red' : 'blue'}">${p >= 0.5 ? 'Red' : 'Blue'} ${pct(Math.max(p, 1 - p))}</b>`;
+const chance = (p) => (Math.round(p * 100) === 50 ? '<b class="muted">Even</b>' : `<b class="${p >= 0.5 ? 'red' : 'blue'}">${p >= 0.5 ? 'Red' : 'Blue'} ${pct(Math.max(p, 1 - p))}</b>`);
 
-function matchTable(ms, me) {
-  const coop = ms.every(isCoop);
+// Before anyone has played this season there is nothing to predict from.
+const PREDICTED = () => (seasonStats(), S.usual ? 'Dashed scores are predictions.' : 'Predictions start once some matches of the season are played.');
+const guess = (m) => { seasonStats(); return S.usual ? predict(m.red, isCoop(m) ? [] : m.blue) : null; };
+
+// `me` are teams to highlight. With `own`, the last column is that team's chance to win.
+function matchTable(ms, me, own) {
+  seasonStats(); // it also works out what the pick was for matches already played (m.pre)
+  const coop = ms.every(isCoop), next = new Set([...new Set(ms.map((m) => m.ev))].filter((ev) => canLive(D.events.get(ev))).flatMap(upNext));
   const side = (ids) => ids.map((t) => teamChip(t, me)).join('');
   const video = new Map([...new Set(ms.map((m) => m.ev))].map((id) => [id, !hasVideo(id) ? () => false : window.scoutMore.timed(id, kit)]));
   const days = new Set(ms.filter(goodTime).map(dayOf));
@@ -988,7 +1241,7 @@ function matchTable(ms, me) {
   const rows = ms.map((m) => {
     const d = days.size > 1 && goodTime(m) && dayOf(m) !== day ? (day = dayOf(m)) : '';
     const head = d ? `<tr class="dayrow"><td colspan="6">${esc(fmtDate(d, { weekday: 'short', month: 'short', day: 'numeric' }))}</td></tr>` : '';
-    const solo = isCoop(m), est = !m.scored && isAhead(m) ? predict(m.red, solo ? [] : m.blue) : null;
+    const solo = isCoop(m), est = !m.scored && coming(m.ev).has(m) ? guess(m) : null;
     let score, pick = '–';
     if (solo) {
       score = m.scored ? `<span class="box">${m.rs}</span>` : est ? `<span class="box est">${fmt0(est.rs)}</span>` : '–';
@@ -999,12 +1252,13 @@ function matchTable(ms, me) {
       if (m.pre != null) { const hit = m.rs !== m.bs && (m.rs > m.bs) === (m.pre >= 0.5); pick = `${chance(m.pre)} <span class="${m.rs === m.bs ? 'muted' : hit ? 'win' : 'loss'}">${m.rs === m.bs ? 'tie' : hit ? '✓' : '✗'}</span>`; }
     } else if (est) {
       score = `<span class="box r est">${fmt0(est.rs)}</span><span class="box b est">${fmt0(est.bs)}</span>`;
-      pick = chance(est.p);
+      const mine = m.red.includes(own) ? est.p : 1 - est.p;
+      pick = own ? `<b class="${mine >= 0.495 ? 'win' : 'loss'}">${pct(mine)}</b>` : chance(est.p);
     } else score = '–';
     const watch = m.round !== 1 && video.get(m.ev)?.(m) ? `<a class="watch" href="#jumper-${m.ev}-${window.scoutMore.slug(m)}" aria-label="Watch ${esc(matchName(m))}">▶</a>` : '';
-    return `${head}<tr><td><b class="mn">${esc(matchName(m))}</b>${watch}${goodTime(m) ? `<span class="mtime">${esc(clock(m))}</span>` : ''}</td><td class="hide-s muted">${esc(clock(m))}</td><td class="al red" ${solo ? 'colspan="1"' : ''}>${side(m.red)}</td><td class="sc">${score}</td>${coop ? '' : `<td class="al blue">${side(m.blue)}</td><td class="n pick">${pick}</td>`}</tr>`;
+    return `${head}<tr${next.has(m) ? ' class="upnext"' : ''}><td><b class="mn">${esc(matchName(m))}</b>${next.has(m) ? '<span class="nx">Next</span>' : ''}${watch}${goodTime(m) ? `<span class="mtime">${esc(clock(m))}</span>` : ''}</td><td class="hide-s muted">${esc(clock(m))}</td><td class="al red" ${solo ? 'colspan="1"' : ''}>${side(m.red)}</td><td class="sc">${score}</td>${coop ? '' : `<td class="al blue">${side(m.blue)}</td><td class="n pick">${pick}</td>`}</tr>`;
   }).join('');
-  return `<div class="scroll"><table class="mt"><thead><tr><th>Match</th><th class="hide-s">Time</th><th>${coop ? 'Partners' : 'Red'}</th><th class="sc">Score</th>${coop ? '' : '<th>Blue</th><th class="n">Pick</th>'}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  return `<div class="scroll"><table class="mt"><thead><tr><th>Match</th><th class="hide-s">Time</th><th>${coop ? 'Partners' : 'Red'}</th><th class="sc">Score</th>${coop ? '' : `<th>Blue</th><th class="n">${own ? 'Win chance' : 'Pick'}</th>`}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 // A play button only where there is a video to play.
@@ -1013,15 +1267,19 @@ const hasVideo = (id) => window.scoutMore.hasVideo(id, kit);
 
 let matchQ = '';
 function eventMatches(id) {
+  seasonStats();
   const all = (D.byEvent.get(id) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length));
-  if (!all.length) return '<div class="empty">No match schedule is published for this event.</div>';
+  if (!all.length && D.events.get(id).start && lastDay(D.events.get(id)) < dayFrom(-1)) return '<div class="empty">No match schedule was published for this event.</div>';
+  if (!all.length) return `<div class="empty">No match schedule yet. Once RECF has it, every match shows here with a predicted score and winner${canLive(D.events.get(id)) ? '. This page keeps checking' : ''}.</div>`;
   const called = all.filter((m) => m.scored && m.pre != null && !isCoop(m) && m.rs !== m.bs);
   const right = called.filter((m) => (m.rs > m.bs) === (m.pre >= 0.5)).length;
-  const note = [called.length ? `The pick called ${right} of ${called.length} results before they were played.` : '', all.some((m) => !m.scored && isAhead(m)) ? 'Dashed scores are estimates.' : '', all.some(goodTime) ? `Times are the planned start, in your time zone${ZONE ? ` (${ZONE})` : ''}.` : '', called.length && called.length < all.length ? 'A dash under Pick means there was too little history to call it.' : ''].filter(Boolean).join(' ');
-  return `<div class="bar-row"><input type="text" id="mq" data-ev="${id}" placeholder="Filter by team" value="${esc(matchQ)}" aria-label="Show one team's matches"><span class="muted small">${note}</span></div><div id="mbody" class="stackv"></div>`;
+  const note = [called.length ? `The pick called ${right} of ${called.length} results before they were played.` : '', coming(id).size ? PREDICTED() : '', all.some(goodTime) ? `Times are the planned start, in your time zone${ZONE ? ` (${ZONE})` : ''}.` : '', called.length && called.length < all.length ? 'A dash under Pick means there was too little history to call it.' : ''].filter(Boolean).join(' ');
+  return `<div class="bar-row"><span id="mnext"></span><input type="text" id="mq" data-ev="${id}" placeholder="Filter by team" value="${esc(matchQ)}" aria-label="Show one team's matches"><span class="muted small">${note}</span></div><div id="mbody" class="stackv" data-ev="${id}"></div>`;
 }
 function renderMatches(id) {
   const box = $('#mbody'); if (!box) return;
+  const [next] = coming(id).size && (D.byEvent.get(id) || []).some((m) => m.scored) ? upNext(id) : [];
+  $('#mnext').innerHTML = next ? `<button type="button" class="chip" data-act="mnext">Go to ${esc(matchName(next))}, up next</button>` : '';
   const q = matchQ.trim().toUpperCase();
   const mine = q ? (D.regsE.get(id) || []).find((t) => D.teams.get(t)?.number.toUpperCase() === q) : null;
   const all = (D.byEvent.get(id) || []).filter((m) => m.round !== 1 && (m.red.length || m.blue.length) && (!q || m.red.concat(m.blue).some((t) => D.teams.get(t)?.number.toUpperCase().startsWith(q))));
@@ -1194,6 +1452,21 @@ function skillsPanel(id) {
   const rows = (D.skillT.get(id) || []).filter((s) => s.tot > 0 && D.events.has(s.ev)).sort((a, b) => b.tot - a.tot || b.pr - a.pr);
   return rows.length ? `<div class="panel"><h3>Skills</h3>${table([{ h: 'Event', r: (s) => eventLink(s.ev) }, { h: 'Driver', n: 1, r: (s) => s.dr }, { h: 'Auto', n: 1, r: (s) => s.pr }, { h: 'Total', n: 1, r: (s) => `<b>${s.tot}</b>` }], rows)}</div>` : '';
 }
+// The team's coming matches, per event, with its chance to win each. Empty when nothing is coming up.
+function nextUp(id) {
+  const evs = [...new Set(D.regsT.get(id) || [])].map((ev) => D.events.get(ev)).filter(Boolean).sort((a, b) => (a.start < b.start ? -1 : 1));
+  return evs.map((e) => {
+    const all = [...coming(e.id)], ms = all.filter((m) => m.red.includes(id) || m.blue.includes(id));
+    const at = `<h3>Next matches <span class="muted small">at <a href="#event-${e.id}">${esc(e.name)}</a></span></h3>`;
+    if (!ms.length) {
+      const posted = (D.byEvent.get(e.id) || []).some((m) => m.round !== 1);
+      return canLive(e) && e.kind !== 'league' && !posted && lastDay(e) >= TODAY ? `<div class="panel">${at}${liveTag(e.id)}<p class="muted small">No match schedule yet. Once RECF has it, this team's matches show here with predictions.</p></div>` : '';
+    }
+    const duels = ms.filter((m) => !isCoop(m) && guess(m)), good = duels.filter((m) => { const { p } = guess(m); return (m.red.includes(id) ? p : 1 - p) >= 0.505; }).length;
+    return `<div class="panel">${at}${liveTag(e.id)}${matchTable(ms, [id], id)}
+      <p class="muted small" style="margin:10px 0 0">${duels.length > 1 ? `Favored in ${good} of ${duels.length}. ` : ''}${PREDICTED()} <a href="#event-${e.id}-matches">See the full schedule</a></p></div>`;
+  }).join('');
+}
 function viewTeam(id) {
   setNav('teams');
   const t = D.teams.get(id);
@@ -1203,6 +1476,7 @@ function viewTeam(id) {
   const past = evs.filter((e) => e.played), up = evs.filter((e) => !e.played && lastDay(e) >= TODAY).reverse();
   const n = noteOf(t) || { r: {}, tags: [], text: '' };
   const ms = (D.byTeam.get(id) || []).filter((m) => m.round !== 1);
+  follow(evs.map((e) => e.id));
   view.innerHTML = `
     <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(t.prog)} ${t.grade ? `<span>${esc(t.grade)}</span>` : ''} <span>${esc(place(t))}</span></div>
       <h1>${esc(t.number)} ${starBtn(t)}</h1><div class="sub" style="font-size:17px;color:var(--ink)">${esc(t.name || '')}${t.org ? ` <span class="muted" style="font-size:15px">${esc(t.org)}</span>` : ''}</div></div>
@@ -1213,11 +1487,11 @@ function viewTeam(id) {
       ${fig(s.skills || '–', `best skills${skillRank ? ` · #${skillRank} in ${PROG[t.prog]}` : ''}`, s.skills ? skillParts(s.skDr, s.skPr) : '')}
       ${fig(s.titles.length, s.titles.length === 1 ? 'tournament title' : 'tournament titles')}
     </div>
+    <div id="nextup" class="stackv" data-team="${id}">${nextUp(id)}</div>
     ${HELP}
     ${prosConsPanel(t, s)}
     <div class="grid2">
       <div class="stackv">
-        ${ms.some((m) => !m.scored && isAhead(m)) ? `<div class="panel"><h3>Next matches</h3>${matchTable(ms.filter((m) => !m.scored && isAhead(m)), [id])}</div>` : ''}
         <div class="panel hide-s"><h3>Match scores this season</h3>${ms.filter((m) => m.scored).length ? `<div class="fig" data-chart="team" data-team="${id}"></div><p class="muted small" style="margin:6px 0 0">Each dot is the alliance score in one match${coop ? '' : ', green for wins and red for losses'}. The line is the 5-match average.</p>` : '<div class="empty">No scored matches yet.</div>'}</div>
         <div class="panel"><h3>Events</h3>${past.length ? table([
           { h: 'Event', r: (e) => `${eventLink(e.id)}<span class="nm">${esc(fmtRange(e))} · ${esc(place(e))}</span>${hasVideo(e.id) ? `<div class="evstr">${streamTag(e, true)}</div>` : ''}` },
@@ -1408,7 +1682,7 @@ function viewPredict(seed) {
   if (seed) { const t = D.teams.get(seed); if (t) { st.prog = t.prog; for (const side of [st.red, st.blue]) side.forEach((v, i) => { if (String(v).trim().toUpperCase() === t.number.toUpperCase()) side[i] = ''; }); st.red[0] = t.number; } history.replaceState(history.state, '', '#predict'); }
   const coop = progCoop(st.prog);
   view.innerHTML = `
-    <div class="head"><div><h1>Match predictor</h1><div class="sub">${coop ? 'Predicts the shared score of a partnership from each team\'s latest OPR.' : 'Predicts scores from each team\'s latest OPR, and the win chance from TrueSkill.'}</div></div></div>
+    <div class="head"><div><h1>Match predictor</h1><div class="sub">${coop ? 'Predicts the shared score of a partnership from each team\'s latest OPR.' : 'Predicts the score and win chance from each team\'s results this season.'}</div></div></div>
     <form id="vsform" class="vs" autocomplete="off">
       <div class="side r"><h3 class="red">${coop ? 'Partner 1' : 'Red alliance'}</h3><input id="r0" type="text" aria-label="Red team 1" autocapitalize="characters" placeholder="Team number" value="${esc(st.red[0])}">${coop ? '' : `<input id="r1" type="text" aria-label="Red team 2" autocapitalize="characters" placeholder="Team number" value="${esc(st.red[1])}">`}</div>
       <div class="side b"><h3 class="blue">${coop ? 'Partner 2' : 'Blue alliance'}</h3>${coop ? `<input id="r1" type="text" placeholder="Team number" value="${esc(st.red[1])}">` : `<input id="b0" type="text" aria-label="Blue team 1" autocapitalize="characters" placeholder="Team number" value="${esc(st.blue[0])}"><input id="b1" type="text" aria-label="Blue team 2" autocapitalize="characters" placeholder="Team number" value="${esc(st.blue[1])}">`}</div>
@@ -1422,12 +1696,12 @@ function viewPredict(seed) {
     const red = R.filter(Boolean).map((t) => t.id), blue = B.filter(Boolean).map((t) => t.id);
     const out = $('#pout'), ids = red.concat(blue), twice = ids.find((t, i) => ids.indexOf(t) !== i);
     if (twice) { out.innerHTML = `<div class="empty">${esc(D.teams.get(twice).number)} is entered twice. Change one of them.</div>`; return; }
-    const warn = `${bad.length ? `<p class="loss small" style="margin:0 0 10px">Not found: ${bad.map(esc).join(', ')}.</p>` : ''}${!coop && red.length && blue.length && red.length !== blue.length ? '<p class="muted small" style="margin:0 0 10px">One partner is missing. The win chance assumes an average team there, and the score counts only the teams entered.</p>' : ''}`;
+    const warn = `${bad.length ? `<p class="loss small" style="margin:0 0 10px">Not found: ${bad.map(esc).join(', ')}.</p>` : ''}${!coop && red.length && blue.length && red.length !== blue.length ? '<p class="muted small" style="margin:0 0 10px">One partner is missing, so this counts an average team there.</p>' : ''}`;
     if (!red.length || (!coop && !blue.length)) { out.innerHTML = `<div class="empty">${coop ? 'Enter two teams to predict their score.' : 'Enter a red and a blue team to see who is likely to win.'}${bad.length ? ` Not found: ${bad.map(esc).join(', ')}.` : ''}<br><button type="button" class="btn ghost" id="pex" style="margin-top:10px">Show an example</button></div>`;
       $('#pex').onclick = () => { const top = [...seasonStats().values()].filter((s) => s.prog === st.prog && s.rank).sort((a, b) => a.rank - b.rank).slice(0, 4).map((s) => D.teams.get(s.id).number); [['r0', 0], ['r1', coop ? 1 : 3], ['b0', 1], ['b1', 2]].forEach(([id, i]) => { if ($('#' + id)) $('#' + id).value = top[i] || ''; }); run(); };
       return; }
     const p = predict(red, blue);
-    const line = (ids) => ids.map((t) => { const s = stat(t); return `<div class="small">${teamLink(t, { name: false })} <span class="muted">OPR ${fmt1(s.oprLast ?? s.opr)}${s.mu != null ? ` · TrueSkill ${fmt1(s.mu - 3 * s.sigma)}` : ''}</span></div>`; }).join('');
+    const line = (ids) => ids.map((t) => { const s = stat(t); return `<div class="small">${teamLink(t, { name: false })} <span class="muted">OPR ${fmt1(s.opr)}${s.mu != null ? ` · TrueSkill ${fmt1(s.mu - 3 * s.sigma)}` : ''}</span></div>`; }).join('');
     out.innerHTML = coop
       ? `<div class="muted small">Predicted shared score</div><div class="big">${fmt0(p.rs)}</div>${line(red)}${bad.length ? `<p class="muted small">Not found: ${bad.map(esc).join(', ')}</p>` : ''}`
       : `${warn}<div style="display:flex;justify-content:space-between;align-items:flex-end"><div><div class="muted small">Red wins ${pct(p.p)}</div><div class="big red">${fmt0(p.rs)}</div></div><div style="text-align:right"><div class="muted small">Blue wins ${pct(1 - p.p)}</div><div class="big blue">${fmt0(p.bs)}</div></div></div>
@@ -1515,6 +1789,7 @@ let matchEv = 0;
 const teamAt = (a) => (/^\d+$/.test(a || '') ? D.teams.get(+a) : D.teamKey.get(`ACH|${String(a || '').toUpperCase()}`));
 function route() {
   if (!D) return; // still loading; the first draw follows
+  settle(); following = [];
   const h = location.hash.slice(1) || 'home';
   const [name, a, b] = h.split('-');
   window.scrollTo(0, 0);
@@ -1540,8 +1815,9 @@ function route() {
   return viewHome();
 }
 // What the pages in more.js may use, and src/scout/pages.ts, which makes the pages for search engines.
-const kit = { toast, get grade() { return UI.grade || ''; }, set grade(v) { UI.grade = v; UI.rkPage = UI.skPage = 0; saveUI(); }, busy: () => typing() || [...view.querySelectorAll('input[type=text]')].some((x) => x.value !== x.defaultValue), $, esc, avatar, typeTag, view, store, setNav, stat, seasonStats, skillsBoard, skillParts, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, count, fmtWhen, copyText, HELP, cancelled, eventOPR, champions, rerender: () => rerender(), get D() { return D; } };
+const kit = { toast, get grade() { return UI.grade || ''; }, set grade(v) { UI.grade = v; UI.rkPage = UI.skPage = 0; saveUI(); }, busy: () => typing() || [...view.querySelectorAll('input[type=text]:not(#mq)')].some((x) => x.value !== x.defaultValue), $, esc, avatar, typeTag, view, store, setNav, stat, seasonStats, skillsBoard, skillParts, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, count, fmtWhen, copyText, HELP, cancelled, eventOPR, champions, rerender: () => rerender(), get D() { return D; } };
 
+// Someone is writing something that drawing the page anew would lose. The filter above the matches (#mq) is kept, so it doesn't count.
 const typing = () => view.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
 // A way to find the same control again after the page is drawn anew, so keyboard users keep their place.
 function handle(el) {
@@ -1552,14 +1828,30 @@ function handle(el) {
   const data = [...el.attributes].filter((x) => x.name.startsWith('data-') || x.name === 'href');
   return data.length ? el.tagName.toLowerCase() + data.map((x) => `[${x.name}="${CSS.escape(x.value)}"]`).join('') : null;
 }
-const refocus = (at) => { const el = at && view.querySelector(at); if (el && el !== document.activeElement) el.focus({ preventScroll: true }); return !!el; };
+// A team has many links on a page: `top` picks the one nearest to where the focus was.
+const refocus = (at, top) => {
+  const els = at ? [...view.querySelectorAll(at)] : [], off = (el) => Math.abs(el.getBoundingClientRect().top - top);
+  const el = top == null ? els[0] : els.reduce((a, b) => (off(b) < off(a) ? b : a), els[0]);
+  if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+  return !!el;
+};
 const HOME_TITLE = document.title; // as written in index.html, for search engines
 function draw() {
   try { route(); } catch (err) { console.error(err); view.innerHTML = '<div class="empty">This page could not be shown. <a href="#home">Go to Home</a></div>'; }
   const h = view.querySelector('h1');
   document.title = isHome() || !h ? HOME_TITLE : `${h.textContent.replace('★', '').trim()} · RECF Scout`;
 }
-const rerender = () => { const y = window.scrollY, at = handle(document.activeElement); draw(); window.scrollTo(0, y); refocus(at); };
+// Draws the page anew and puts back where someone was: scrolled to, focused on, and with the same sections open.
+const rerender = () => {
+  const y = window.scrollY, at = handle(document.activeElement), top = at && document.activeElement.getBoundingClientRect().top, name = (d) => d.querySelector('summary')?.textContent, open = new Map([...view.querySelectorAll('details')].map((d) => [name(d), d.open]));
+  const side = [...view.querySelectorAll('.scroll, .tabs')].map((x) => x.scrollLeft);
+  redrawing = true;
+  try { draw(); } finally { redrawing = false; }
+  view.querySelectorAll('details').forEach((d) => { if (open.has(name(d))) d.open = open.get(name(d)); });
+  const wide = view.querySelectorAll('.scroll, .tabs');
+  if (wide.length === side.length) wide.forEach((x, i) => { x.scrollLeft = side[i]; });
+  window.scrollTo(0, y); refocus(at, top);
+};
 
 async function copyText(text, msgEl) {
   try { await navigator.clipboard.writeText(text); if (msgEl) msgEl.textContent = 'Copied.'; }
@@ -1598,6 +1890,10 @@ document.addEventListener('click', (e) => {
   if (act === 'evclear') { evShown = 40; evQ = evMonth = evDay = ''; UI.evType = UI.evRegion = UI.grade = ''; saveUI(); return rerender(); }
   if (act === 'evtab') { evShown = 40; evMonth = evDay = ''; UI.evTab = b.dataset.v; saveUI(); return rerender(); }
   if (act === 'evt') { location.hash = `event-${b.dataset.ev}-${b.dataset.v}`; return; }
+  if (act === 'mnext') {
+    if (matchQ) { matchQ = ''; $('#mq').value = ''; renderMatches(+$('#mq').dataset.ev); }
+    return view.querySelector('.upnext')?.scrollIntoView({ block: 'center' });
+  }
   if (act === 'rtall') { rtAll = b.dataset.v; return rerender(); }
   if (act === 'sksort') { UI.skSort = b.dataset.v; UI.skPage = 0; saveUI(); rerender(); document.querySelector(`.sksort.${UI.skSort}`)?.focus({ preventScroll: true }); return; }
   if (act === 'skpage') { UI.skPage = +b.dataset.v; saveUI(); rerender(); return toTop('.skpanel'); }
@@ -1822,8 +2118,19 @@ window.addEventListener('offline', netNotice);
 netNotice();
 if (navigator.serviceWorker) {
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'new-data') takeNew(); });
-  navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+// Left open, the app looks for newly published results every five minutes. Asking is enough: sw.js answers from the saved copy,
+// compares it with the site, and says so when there is something new.
+let looked = Date.now();
+function lookForNew() {
+  if (document.visibilityState !== 'visible' || !navigator.onLine || !navigator.serviceWorker?.controller || Date.now() - looked < 300000) return;
+  looked = Date.now();
+  fetch(DATA).then((res) => res.body?.cancel()).catch(() => {});
+}
+setInterval(lookForNew, 60000);
+document.addEventListener('visibilitychange', lookForNew);
 
-download().then((raw) => { load(raw); seasonStats(); draw(); netNotice(); if (newData) takeNew(); try { sessionStorage.removeItem('scout.again'); } catch {} runQueue(); window.scoutAccount?.sync(); }).catch((err) => { view.innerHTML = `<div class="empty">Couldn't load season data: ${esc(err.message)}<br><button class="btn" type="button" onclick="location.reload()">Try again</button></div>`; });
+// The offline copy is made after the first draw, or the two downloads would slow each other down.
+const keepCopy = () => { navigator.serviceWorker?.register('sw.js').catch(() => {}); };
+download().then((raw) => { load(raw); seasonStats(); draw(); keepCopy(); netNotice(); if (newData) takeNew(); try { sessionStorage.removeItem('scout.again'); } catch {} runQueue(); window.scoutAccount?.sync(); }).catch((err) => { keepCopy(); view.innerHTML = `<div class="empty">Couldn't load season data: ${esc(err.message)}<br><button class="btn" type="button" onclick="location.reload()">Try again</button></div>`; });
 }

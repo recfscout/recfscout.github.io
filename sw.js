@@ -1,8 +1,11 @@
-/* Keeps a copy of the app and the season data so it opens with slow or no wifi. */
-const CACHE = 'scout-v41';
-const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'score.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'data.json'];
+/* Keeps a copy of the app and the season data so it opens at once, also with slow or no wifi. */
+const CACHE = 'scout-v42-ad73263d';
+const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'score.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'season.json'];
+// While working on the app, a changed file should show right away.
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(self.registration.scope).hostname);
 
-self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
+// 'no-cache' asks the server whether the browser's own copy is still right, so a first visit doesn't download everything twice.
+self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'no-cache' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then(async (keys) => {
     const old = keys.filter((k) => k !== CACHE);
@@ -17,21 +20,23 @@ const tell = async () => { for (const c of await self.clients.matchAll()) c.post
 
 async function save(req, res) {
   if (res.ok || res.type === 'opaque') {
-    const copy = res.clone();
+    const copy = res.clone(), again = res.clone(), cache = await caches.open(CACHE);
     // The app is one page whatever follows the ?, so it is kept once, and a sign-in code never is.
     const at = req.url.startsWith(self.registration.scope) ? req.url.split('?')[0] : req;
-    try { await (await caches.open(CACHE)).put(at, copy); } catch { /* no room to save it: what arrived still works */ }
+    // When there is no room, let go of the old copy first. If it still doesn't fit there is none, and the app goes by what the
+    // network gives. Keeping the old one would show old results for good.
+    try { await cache.put(at, copy); } catch { try { await cache.delete(at); await cache.put(at, again); } catch { /* no room at all */ } }
   }
   return res;
 }
 
-// Season data is big: answer from the saved copy at once, then check for newer results behind it.
+// Season data is big: answer from the saved copy at once, then ask behind it whether there are newer results.
 async function data(e) {
   const saved = await caches.match(e.request);
-  const fresh = fetch(e.request).then(async (res) => {
-    const changed = saved && res.ok && saved.headers.get('etag') !== res.headers.get('etag');
+  const fresh = fetch(e.request, { cache: 'no-cache' }).then(async (res) => {
+    if (saved && res.ok && saved.headers.get('etag') === res.headers.get('etag')) return res; // the same ones
     await save(e.request, res);
-    if (changed) await tell();
+    if (saved && res.ok) await tell();
     return res;
   });
   if (!saved) return fresh;
@@ -39,15 +44,13 @@ async function data(e) {
   return saved;
 }
 
-// The app itself is small: use the newest, but don't wait more than 2.5 seconds for it. Always ask the server, since the
-// browser holds files for 10 minutes and a mix of old and new ones can break a page.
+// The app itself opens from the saved copy, without waiting for the network. All its files were saved together, so they always
+// fit each other. A new version is fetched in the background when CACHE changes, and shows the next time the app is opened.
 async function shell(e) {
   const saved = await caches.match(e.request, { ignoreSearch: true });
+  if (saved && !LOCAL) return saved;
   const fresh = fetch(e.request, { cache: 'no-cache' }).then((res) => save(e.request, res));
-  if (!saved) return fresh;
-  e.waitUntil(fresh.catch(() => {}));
-  const slow = new Promise((resolve) => setTimeout(() => resolve(saved), 2500));
-  return Promise.race([fresh.then((res) => (res.ok ? res : saved)), slow]).catch(() => saved);
+  return saved ? fresh.then((res) => (res.ok ? res : saved)).catch(() => saved) : fresh;
 }
 
 // Tapping a queue alert brings the app forward.
@@ -63,7 +66,8 @@ self.addEventListener('fetch', (e) => {
     e.respondWith(caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => save(e.request, res))));
   } else if (url.href.startsWith(self.registration.scope)) {
     // The pages made for search engines number in the thousands: leave them to the browser, or they fill the offline copy.
-    if (/^((team|event|region|rankings|skills|guides|privacy)\/|404\.html|sitemap\.xml|robots\.txt)/.test(url.href.slice(self.registration.scope.length))) return;
-    e.respondWith(url.pathname.endsWith('/data.json') ? data(e) : shell(e));
+    // data.json is the bigger form of the results, which the app doesn't use.
+    if (/^((team|event|region|rankings|skills|guides|privacy)\/|404\.html|sitemap\.xml|robots\.txt|data\.json)/.test(url.href.slice(self.registration.scope.length))) return;
+    e.respondWith(url.pathname.endsWith('/season.json') ? data(e) : shell(e));
   }
 });
