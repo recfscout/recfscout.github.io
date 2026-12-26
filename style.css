@@ -236,7 +236,7 @@ details[open] summary::before{content:"▾"}
 .saved{font-size:13px;color:var(--win);margin-left:8px}
 .pl{display:grid;counter-reset:pl}
 .pli{display:grid;grid-template-columns:2em minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 4px;border-bottom:1px solid var(--line)}
-.pli:last-child{border-bottom:0}
+.pli:last-child{border-bottom:0}.pli .nw{white-space:normal}
 .pli::before{counter-increment:pl;content:counter(pl);font-weight:700;color:var(--faint);text-align:center;font-variant-numeric:tabular-nums}
 .pli.dnp{opacity:.6;counter-increment:none}.pli.dnp::before{counter-increment:none}.pli .icon{width:36px;height:36px}.pli .icon[aria-pressed=true]{color:var(--loss);border-color:var(--loss)}
 .pli.dnp::before{content:"–"}
