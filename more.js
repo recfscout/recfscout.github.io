@@ -409,15 +409,21 @@ function teams(a, b, k) {
   const grades = [...new Set(all.map((t) => t.grade).filter(Boolean))].sort();
   const pick = (id, label, any, options, on) => `<select id="${id}" aria-label="${label}"><option value="">${any}</option>${options.map(([v, l]) => `<option value="${esc(v)}" ${on === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
   view.innerHTML = `
+    ${k.teamTabs('teams')}
     <div class="head"><div><h1>Teams</h1><div class="sub" id="tcount"></div></div></div>
     <input type="search" id="tq" class="wide" placeholder="Number, name or school" value="${esc(tf.q)}" aria-label="Search teams">
     <div class="filters open">${pick('tgrade', 'Grade level', 'All grades', grades.map((g) => [g, g]), k.grade)}${pick('tregion', 'Region', 'All regions', regions.map((r) => [r, r]), tf.region)}</div>
     <div class="panel"><div id="tlist"></div></div>`;
   const draw = () => {
     const q = tf.q.trim().toLowerCase(), tight = q.replace(/[\s-]/g, ''), grade = grades.includes(k.grade) ? k.grade : '';
-    const rows = all.filter((t) => (!grade || t.grade === grade) && (!tf.region || t.region === tf.region) && (!q || t.number.toLowerCase().startsWith(tight) || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q)));
-    k.$('#tcount').textContent = `${rows.length.toLocaleString()} ${rows.length === 1 ? 'team' : 'teams'}`;
-    k.$('#tlist').innerHTML = (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${esc(t.number)}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span>${s.skills ? `<em>Skills<i>${s.skills}</i>${k.skillParts(s.skDr, s.skPr)}</em>` : ''}</a>`; }).join('') || '<div class="empty">No teams match.</div>')
+    const hit = (t) => !q || t.number.toLowerCase().startsWith(tight) || `${t.number} ${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q);
+    const inside = all.filter((t) => (!grade || t.grade === grade) && (!tf.region || t.region === tf.region) && hit(t));
+    // A number that a filter from before leaves out is still found.
+    const wide = q && !inside.length && (grade || tf.region) ? all.filter(hit) : [], rows = wide.length ? wide : inside;
+    k.$('#tcount').textContent = `${wide.length ? `No matches in ${[tf.region, grade].filter(Boolean).join(', ')}, so this searches everywhere. ` : ''}${rows.length.toLocaleString()} ${rows.length === 1 ? 'team' : 'teams'}`;
+    // Schools the search is about, when any of their teams are in the list.
+    const inList = new Set(q ? rows.map((t) => k.orgNumber(t.number)) : []), clubs = k.findOrgs(q).filter((o) => inList.has(o.number)).slice(0, 3);
+    k.$('#tlist').innerHTML = clubs.map((o) => `<a class="trow" href="#org-${esc(o.number)}"><b>${esc(o.number)}</b><span>${esc(o.name || 'Organization')}<small>All ${o.teams.length} teams, rankings and stats</small></span></a>`).join('') + (rows.slice(0, tf.n).map((t) => { const s = stat(t.id); return `<a class="trow" href="#team-${esc(t.number)}"><b>${esc(t.number)}</b><span>${esc(t.name || '')}<small>${tagP(t.prog)} ${esc(place(t))}</small></span>${s.skills ? `<em>Skills<i>${s.skills}</i>${k.skillParts(s.skDr, s.skPr)}</em>` : ''}</a>`; }).join('') || '<div class="empty">No teams match.</div>')
       + (rows.length > tf.n ? '<button type="button" class="btn ghost more" id="tmore">Show more</button>' : '');
     k.$('#tmore')?.addEventListener('click', () => { tf.n += 60; draw(); });
   };

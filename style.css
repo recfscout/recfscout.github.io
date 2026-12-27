@@ -277,7 +277,7 @@ details[open] summary::before{content:"▾"}
   .tabs{column-gap:16px}
   th,td{padding:7px 5px}
   .hide-s{display:none}
-  [data-tbl=rt] th,[data-tbl=rt] td{padding-inline:4px}[data-tbl=rt] td.n{white-space:nowrap}[data-tbl=rt] .nm{max-width:13ch}
+  :is([data-tbl=rt],[data-tbl=ot]) :is(th,td){padding-inline:4px}:is([data-tbl=rt],[data-tbl=ot]) td.n{white-space:nowrap}:is([data-tbl=rt],[data-tbl=ot]) .nm{max-width:13ch;overflow-wrap:anywhere}
   .mt td{padding:5px 3px}
   .mt td.al .tm{display:block;margin:0;padding:6px 0}.watch{padding:7px 9px;margin:-4px 0}
   .mt .box{display:block;margin:2px auto;min-width:2.8em}
@@ -687,3 +687,13 @@ tr.mine td{background:color-mix(in srgb,var(--acc) 14%,transparent)}
 .links .evday{display:none}.eventday .links .evday{display:flex}@media(max-width:700px){.eventday .links [data-nav=tools]{display:none}}
 #tdmatches:empty{display:none}.stackv>.qpanel{margin:0}.stackv>*{min-width:0}
 .welcome .today{width:min(560px,100%);margin:0;padding:12px}.today{margin-bottom:14px}
+
+/* Organizations: one panel per division, then its events with the teams that were there */
+.orgdiv h2{font-size:18px;margin:0 0 8px}.orgdiv h2:focus{outline:0}.orgdiv h2 .small{font-weight:400;margin-left:4px}.orgdiv>p{margin:0 0 12px}
+.orgfigs small{display:block;font-size:12px;color:var(--mute);margin-top:2px}button.f{background:none;border-width:0 1px 1px 0;border-radius:0;text-align:left;cursor:pointer}button.f>span::after{content:" ↓"}button.f:hover{background:var(--soft)}button.f:focus-visible{outline-offset:-3px}
+.orgat{display:flex;flex-wrap:wrap;gap:0 18px}.orgat .tm{display:inline-block;padding:9px 0;min-width:44px}.orgat small{display:inline;font-family:var(--num)}.orgat .pill{font-family:inherit}
+.orgday{margin-bottom:16px}.orgday .tm{font-size:17px}.orgday>p{margin:8px 0 0}
+.orgto{padding:9px 0}
+@media(min-width:601px){[data-tbl=ot]{table-layout:fixed}[data-tbl=ot] th:first-child{width:32%}}
+@media(max-width:600px){[data-tbl=og] .nm{overflow-wrap:anywhere}.orgfigs .f:last-child:nth-child(odd){grid-column:1/-1}[data-tbl=ot] th:nth-child(2),[data-tbl=ot] th:nth-child(2) .thb{white-space:normal}}
+[data-tbl=og] .nm{white-space:normal;max-width:34ch}

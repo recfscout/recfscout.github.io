@@ -9,12 +9,13 @@ const SITE = 'recfscout.com';
 const KEY = 'scout.visits';
 
 const TABS = ['info', 'matches', 'rankings', 'preview', 'skills', 'teams', 'awards', 'picklist'];
-const VIEWS = ['events', 'teams', 'rankings', 'skills', 'regions', 'region', 'insights', 'today', 'jumper', 'predict', 'compare', 'tools', 'notes', 'space', 'account'];
+const VIEWS = ['events', 'teams', 'orgs', 'rankings', 'skills', 'regions', 'region', 'insights', 'today', 'jumper', 'predict', 'compare', 'tools', 'notes', 'space', 'account'];
 function page(path, hash) {
-  if (path !== '/' && path !== '/index.html') return /^\/(?:(?:team|event|region|guides|recaps)\/[\w-]{1,80}|events|regions|rankings|skills|recaps|guides|privacy|match-predictor)\/$/.test(path) ? path : '/other';
+  if (path !== '/' && path !== '/index.html') return /^\/(?:(?:team|org|event|region|guides|recaps)\/[\w-]{1,80}|orgs|events|regions|rankings|skills|recaps|guides|privacy|match-predictor)\/$/.test(path) ? path : '/other';
   const [name, a, b] = hash.replace(/^#/, '').split('-');
   if (!name || name === 'home') return '/';
   if (name === 'team') return /^(?=.*[a-z])[a-z0-9]{1,10}$/i.test(a || '') ? `/app/team/${a.toUpperCase()}` : '/app/team';
+  if (name === 'org') return /^\d{1,9}$/.test(a || '') ? `/app/org/${a}` : '/app/org';
   if (name === 'event') return /^\d{1,9}$/.test(a || '') ? `/app/event/${a}${TABS.includes(b) ? `/${b}` : ''}` : '/app/event';
   return VIEWS.includes(name) ? `/app/${name}` : '/app/other';
 }

@@ -855,10 +855,10 @@ const saveUI = () => store.set('ui', UI);
 let charts = [];
 
 // Marks where you are in the menus, and puts a way back above every page that isn't one of the five main ones.
-const NAMES = { home: 'Home', events: 'Events', teams: 'Teams', rankings: 'Rankings', skills: 'Skills', regions: 'Regions', insights: 'Insights', today: 'Tournament mode', jumper: 'Jumper', predict: 'Match predictor', compare: 'Compare', tools: 'Tools', notes: 'My notes', space: 'Team space', account: 'Account' };
-const PARENT = { event: 'events', team: 'teams', region: 'regions', insights: 'tools', today: 'tools', jumper: 'tools', predict: 'tools', compare: 'tools', notes: 'tools', space: 'tools' };
-const pageAt = (hash) => { const [name, a] = (hash || '#home').slice(1).split('-'); return ['event', 'team', 'jumper', 'tools'].includes(name) && a ? `${name}-${a}` : name; };
-let cameFrom = null; // the page a link was followed from, for team and event pages
+const NAMES = { home: 'Home', events: 'Events', teams: 'Teams', rankings: 'Rankings', skills: 'Skills', regions: 'Regions', orgs: 'Organizations', insights: 'Insights', today: 'Tournament mode', jumper: 'Jumper', predict: 'Match predictor', compare: 'Compare', tools: 'Tools', notes: 'My notes', space: 'Team space', account: 'Account' };
+const PARENT = { event: 'events', team: 'teams', org: 'orgs', region: 'regions', insights: 'tools', today: 'tools', jumper: 'tools', predict: 'tools', compare: 'tools', notes: 'tools', space: 'tools' };
+const pageAt = (hash) => { const [name, a] = (hash || '#home').slice(1).split('-'); return ['event', 'team', 'org', 'jumper', 'tools'].includes(name) && a ? `${name}-${a}` : name; };
+let cameFrom = null; // the page a link was followed from, for team, organization and event pages
 function setNav(name) {
   // While your team is at an event, the phone's bottom bar has it in the place of Tools, which stays in the menu.
   const mine = myTeam(), day = !!mine && !!eventToday(mine.id);
@@ -868,13 +868,13 @@ function setNav(name) {
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
   const [page, a] = location.hash.slice(1).split('-'), up = (page === 'jumper' || page === 'tools') && a ? page : PARENT[page];
-  const to = (page === 'team' || page === 'event') && cameFrom ? cameFrom : up && !(day && page === 'today') ? { href: '#' + up, label: NAMES[up] } : null;
+  const to = ['team', 'org', 'event'].includes(page) && cameFrom ? cameFrom : up && !(day && page === 'today') ? { href: '#' + up, label: NAMES[up] } : null;
   $('#crumb').hidden = !to;
   if (to) { $('#crumb').href = to.href; $('#crumb').textContent = to.label; }
 }
 function crumbFor(hash) {
   const [name, a] = pageAt(hash).split('-');
-  const label = name === 'team' ? teamAt(a)?.number : name === 'event' ? D.events.get(+a)?.name : name === 'jumper' && a ? 'Jumper' : NAMES[name];
+  const label = name === 'team' ? teamAt(a)?.number : name === 'org' ? orgs().get(orgNumber(a))?.number : name === 'event' ? D.events.get(+a)?.name : name === 'jumper' && a ? 'Jumper' : NAMES[name];
   return label ? { href: hash || '#home', label } : null;
 }
 
@@ -974,15 +974,16 @@ function viewHome() {
   const on = sets[UI.homeTab] ? UI.homeTab : week.length ? 'week' : 'all';
   const recent = store.get('recent', []).map(([kind, key]) => {
     if (kind === 'team') { const t = D.teamKey.get(key); return t ? `<a class="pin" href="#team-${esc(t.number)}"><span><b class="tm">${esc(t.number)}</b> ${esc(t.name || '')}</span>${tagP(t.prog)}</a>` : ''; }
+    if (kind === 'org') { const o = orgs().get(key); return o ? `<a class="pin" href="#org-${esc(o.number)}"><span><b class="tm">${esc(o.number)}</b> ${esc(o.name)}</span></a>` : ''; }
     const e = [...D.events.values()].find((x) => x.sku === key);
     return e ? `<a class="pin" href="#event-${e.id}"><span>${esc(e.name)}</span>${tagP(e.prog)}</a>` : '';
   }).join('');
-  const user = window.scoutAccount?.user(), hello = myProfile().name || (window.scoutAccount?.email() ? '' : user), mine = myTeam();
+  const user = window.scoutAccount?.user(), hello = myProfile().name || (window.scoutAccount?.email() ? '' : user), mine = myTeam(), club = mine && orgs().get(orgNumber(mine.number));
   view.innerHTML = `
     <section class="welcome">
       <a class="small muted" href="#account">${user ? (mine ? 'Edit profile' : 'Add your team') : 'Sign in to keep your pins'}</a>
       <h1>${hello ? `Ready to scout, ${esc(hello)}` : 'Ready to scout'}</h1>
-      <div class="search"><input id="hsearch" type="search" placeholder="Search teams or events" autocomplete="off" aria-label="Search teams and events"><div class="sres" hidden></div></div>
+      <div class="search"><input id="hsearch" type="search" placeholder="Search teams, schools or events" autocomplete="off" aria-label="Search teams, schools and events"><div class="sres" hidden></div></div>
       ${todayLine(mine)}
       ${window.scoutMore.tiles(['tools-score', 'tools-board', 'predict', 'jumper'])}
     </section>
@@ -990,7 +991,7 @@ function viewHome() {
     <div class="homecol">
       ${installCard()}
       ${recent ? `<details class="panel" ${UI.recentOpen ? 'open' : ''} id="recent"><summary><b>Recent</b></summary>${recent}</details>` : ''}
-      ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}${myProfile().team ? '' : '<button type="button" class="linkbtn small" data-act="unteam">Change team</button>'}</div>`
+      ${mine ? `<div class="panel"><h3>Your team</h3>${teamRow(mine)}${club?.teams.length > 1 ? `<p class="small"><a href="#org-${esc(club.number)}">All ${club.teams.length} teams of ${esc(club.number)}</a></p>` : ''}${myProfile().team ? '' : '<button type="button" class="linkbtn small" data-act="unteam">Change team</button>'}</div>`
         : teamForm('Its results and next event stay here on Home.')}
       <div class="panel"><h3>Favorites</h3>${teams.filter((t) => t !== mine).map(teamRow).join('')}${events.map(eventRow).join('') || (teams.length ? '' : '<p class="muted small">★ Star a team or event to pin it here.</p>')}</div>
       <div class="panel"><h3>World skills rankings</h3>${skillsBoard('ACH', '').slice(0, 3).map((r) => `<div class="lead"><i>${r.rank}</i><div>${teamLink(r.t.id)}</div><b>${skillCell(r.tot, r.dr, r.pr)}</b></div>`).join('')}<a class="btn ghost more" href="#skills" style="text-decoration:none">All rankings</a></div>
@@ -1634,7 +1635,7 @@ function viewToday(a, b, tab = '') {
   evGrade = '';
   const at = (x, k = tab) => `#today-${e.id}-${esc(x.number)}${k ? `-${k}` : ''}`, regs = (D.regsE.get(e.id) || []).filter((x) => D.teams.has(x));
   // Schools often bring several teams: 1898A, 1898G and 1898R are a tap apart.
-  const club = /^\d+/.exec(t.number)?.[0], sisters = club ? regs.map((x) => D.teams.get(x)).filter((x) => x !== t && /^\d+/.exec(x.number)?.[0] === club).sort((x, y) => (x.number < y.number ? -1 : 1)) : [];
+  const club = orgNumber(t.number), sisters = club ? regs.map((x) => D.teams.get(x)).filter((x) => x !== t && orgNumber(x.number) === club).sort((x, y) => (x.number < y.number ? -1 : 1)) : [];
   const body = tab === 'matches' ? eventMatches(e.id, t.number) : tab === 'rankings' ? eventRankings(e.id, t.id) : tab === 'skills' ? eventSkills(e.id, t.id) : tab === 'picklist' ? picklist(e.id, regs)
     : `<div class="stackv"><div id="tdnow" data-ev="${e.id}" data-team="${t.id}">${todayNow(e.id, t.id)}</div>
       ${watched()?.ev === e.id || onNow(e, crowned(e.id)) ? queueBox(e.id, t.number) : ''}
@@ -1662,12 +1663,12 @@ function viewTeam(id) {
   const s = stat(id), coop = progCoop(t.prog), skillRank = skillsBoard(t.prog, '').find((r) => r.t.id === id)?.rank;
   const evs = [...new Set([...(D.regsT.get(id) || [])])].map((e) => D.events.get(e)).filter(Boolean).sort((a, b) => (a.start > b.start ? -1 : 1));
   const past = evs.filter((e) => e.played), up = evs.filter((e) => !e.played && lastDay(e) >= TODAY).reverse();
-  const n = noteOf(t) || { r: {}, tags: [], text: '' };
+  const n = noteOf(t) || { r: {}, tags: [], text: '' }, club = orgs().get(orgNumber(t.number));
   const ms = (D.byTeam.get(id) || []).filter((m) => m.round !== 1);
   follow(evs.map((e) => e.id));
   view.innerHTML = `
     <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(t.prog)} ${t.grade ? `<span>${esc(t.grade)}</span>` : ''} <span>${esc(place(t))}</span></div>
-      <h1>${esc(t.number)} ${starBtn(t)}</h1><div class="sub" style="font-size:17px;color:var(--ink)">${esc(t.name || '')}${t.org ? ` <span class="muted" style="font-size:15px">${esc(t.org)}</span>` : ''}</div></div>
+      <h1>${esc(t.number)} ${starBtn(t)}</h1><div class="sub" style="font-size:17px;color:var(--ink)">${esc(t.name || '')}${club ? ` <a class="muted orgto" style="font-size:15px" href="#org-${esc(club.number)}">${esc([orgName(t) || `Organization ${club.number}`, club.teams.length > 1 ? `${club.teams.length} teams` : ''].filter(Boolean).join(' · '))}</a>` : ''}</div></div>
       <div><a class="btn ghost" href="#compare-${esc(t.number)}" style="text-decoration:none">Compare</a> <a class="btn ghost" href="#predict-${esc(t.number)}" style="text-decoration:none">Predict</a> ${shareBtn(s.games || s.skills ? `team/${t.number}/?app` : `#team-${t.number}`, `${t.number} ${t.name || ''}`.trim())}</div></div>
     <div class="figs">
       ${fig(fmt1(s.rating), `${ratingLabel(t.prog)}${s.rank ? ` · #${s.rank} of ${s.of}` : ''}`)}
@@ -1808,10 +1809,186 @@ function viewRegion(region) {
   rows.sort((a, b) => !!played(b) - !!played(a) || (b.rating ?? -99) - (a.rating ?? -99) || D.teams.get(a.id).number.localeCompare(D.teams.get(b.id).number, undefined, { numeric: true }));
   const sorted = sortTable(rows, cols, key, 'rt').map((s, i) => ({ ...s, n: i + 1 })), shown = rtAll === region ? sorted : sorted.slice(0, 100);
   view.innerHTML = `
-    <div class="head"><div><h1>${esc(region)}</h1><div class="sub">${count(rows.length, 'team')}, ${active} with results${spot?.n ? `. Number ${spot.n} of the toughest regions, with a top 10 average of ${fmt1(spot.top)}` : ''}.</div></div></div>
+    <div class="head"><div><h1>${esc(region)}</h1><div class="sub">${count(rows.length, 'team')}, ${active} with results${spot?.n ? `. Number ${spot.n} of the toughest regions, with a top 10 average of ${fmt1(spot.top)}` : ''}. <a class="orgto" href="${orgsIn(region)}">Organizations in ${esc(region)}</a></div></div></div>
     ${HELP}
     ${grade.html ? `<div class="chips">${grade.html}</div>` : ''}
     <div class="panel">${table(cols, shown, key, 'rt')}${shown.length < sorted.length ? `<button type="button" class="btn ghost" data-act="rtall" data-v="${esc(region)}">Show all ${sorted.length}</button>` : ''}</div>`;
+}
+// ---- Organizations. A school or club enters all its teams under one number: 1898A, 1898G and 1898R are all Milton Academy.
+const orgNumber = (number) => /^\d+/.exec(number || '')?.[0] || '';
+// Where no name was given, RECF has "Achieve_21510", and some teams typed in their number, which is shown beside the name anyway.
+const orgName = (t) => {
+  const n = orgNumber(t.number), x = (t.org || '').replace(/\s+/g, ' ').replace(/\b(?:Achieve|ADC)_\d+[A-Z]?\b/i, '').trim();
+  return (n.length > 2 && x.includes(n) ? x.replace(new RegExp(`^${n}[A-Z]?\\b|\\b${n}[A-Z]?$`, 'gi'), '') : x).replace(/^[\s_-]+|[\s_-]+$/g, '');
+};
+function orgs() {
+  if (S.orgs) return S.orgs;
+  const all = new Map();
+  for (const t of D.teams.values()) { const n = orgNumber(t.number); if (!n) continue; if (!all.has(n)) all.set(n, { number: n, teams: [] }); all.get(n).teams.push(t); }
+  // Name and place are typed in for every team, and the place is missing until a team has played, so go by what most teams say.
+  const usual = (list) => { const n = new Map(); for (const x of list) if (x) n.set(x, (n.get(x) || 0) + 1); return [...n].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0] || ''; };
+  for (const o of all.values()) {
+    o.teams.sort((a, b) => (a.number < b.number ? -1 : 1));
+    const names = o.teams.map(orgName);
+    o.name = usual(names); o.find = plain([...new Set(names)].join('\n'));
+    o.region = usual(o.teams.map((t) => t.region)); o.city = usual(o.teams.filter((t) => t.region === o.region).map((t) => t.city));
+  }
+  S.orgs = all; return all;
+}
+// Organizations of two or more teams, by their whole number or the start of a word in their name, the biggest first.
+function findOrgs(text) {
+  const q = plain(text.trim()), tight = q.replace(/[\s-]/g, ''), word = new RegExp(`(?:^|[^a-z0-9])${q.replace(/[^\p{L}\p{N}\s]/gu, '\\$&')}`);
+  return !q ? [] : [...orgs().values()].filter((o) => o.teams.length > 1 && (o.number === tight || (q.length > 2 && !/^\d+$/.test(tight) && word.test(o.find)))).sort((a, b) => (b.number === tight) - (a.number === tight) || b.teams.length - a.teams.length);
+}
+const orgTeams = (o) => [o.name, count(o.teams.length, 'team')].filter(Boolean).join(' · ');
+// An organization is as strong as its two best teams. One team is no more than that team's own ranking, and most have no third.
+const ORG_TOP = 2;
+function orgStats(teams) {
+  const ids = new Set(teams.map((t) => t.id)), all = teams.map((t) => stat(t.id)), sum = (k) => all.reduce((a, s) => a + s[k], 0);
+  const rated = all.filter((s) => s.rating != null).sort((a, b) => b.rating - a.rating), w = sum('w'), l = sum('l'), t = sum('t'), games = w + l + t;
+  // Two teams that win together have won one title.
+  const titles = [...new Set(all.flatMap((s) => s.titles))].reduce((n, ev) => n + champions(ev).filter((c) => c.teams.some((x) => ids.has(x))).length, 0);
+  return { teams: teams.length, w, l, t, games, winPct: games ? (w + t / 2) / games : null, titles, rated: rated.length, best: rated[0], skills: all.filter((s) => s.skills).sort((a, b) => b.skills - a.skills || b.skPr - a.skPr)[0],
+    top: rated.length >= ORG_TOP ? rated.slice(0, ORG_TOP).reduce((a, s) => a + s.rating, 0) / ORG_TOP : null };
+}
+// Every organization with teams of this grade, the strongest first: `n` is its place, `rn` its place in its region. Those with too few rated teams have none and come last.
+function orgBoard(grade) {
+  S.orgRank ??= new Map();
+  if (S.orgRank.has(grade)) return S.orgRank.get(grade);
+  const rows = [], near = new Map();
+  for (const o of orgs().values()) { const teams = grade ? o.teams.filter((t) => t.grade === grade) : o.teams; if (teams.length) rows.push({ o, ...orgStats(teams) }); }
+  rows.sort((a, b) => (b.top ?? -99) - (a.top ?? -99) || b.rated - a.rated || a.o.number.localeCompare(b.o.number, undefined, { numeric: true }));
+  rows.forEach((r, i) => { r.n = r.top == null ? null : i + 1; if (r.n && r.o.region) near.set(r.o.region, (r.rn = (near.get(r.o.region) || 0) + 1)); });
+  for (const r of rows) r.near = near.get(r.o.region) || 0;
+  rows.placed = rows.filter((r) => r.n).length;
+  S.orgRank.set(grade, rows); return rows;
+}
+// A team's place among teams of its own grade, everywhere and in its region.
+function gradePlaces() {
+  if (S.places) return S.places;
+  const n = new Map(), next = (k) => { n.set(k, (n.get(k) || 0) + 1); return n.get(k); };
+  S.places = new Map();
+  for (const s of [...seasonStats().values()].filter((x) => x.prog === 'ACH' && x.rank).sort((a, b) => a.rank - b.rank)) { const t = D.teams.get(s.id); if (t.grade) S.places.set(s.id, { n: next(t.grade), rn: t.region ? next(`${t.grade}|${t.region}`) : null }); }
+  S.places.of = n; return S.places;
+}
+// What the figures of organizations mean, which HELP doesn't cover.
+const ORG_HELP = `<details class="help"><summary>What do these numbers mean?</summary><dl>
+  <dt>Rank and Top 2</dt><dd>The average TrueSkill of an organization's two best teams. With fewer than two rated teams it has no rank.</dd>
+  <dt>TrueSkill</dt><dd>A rating from match wins and losses. Higher is better, and it stays cautious until a team has played several matches.</dd>
+  <dt>Combined record</dt><dd>Every team's matches added up. A match that two of its teams played together counts for both.</dd>
+  <dt>Titles</dt><dd>Tournaments won. One that two of its teams won together counts once.</dd>
+  <dt>Skills</dt><dd>Best skills challenge score at one event: driver plus auto.</dd></dl></details>`;
+// Some schools enter their middle school under another number. The name alone doesn't tell: other schools far away have it too.
+function sameName(o) {
+  const id = (x) => plain(`${x.name}|${x.city}|${x.region}`);
+  return o.name && o.region ? [...orgs().values()].filter((x) => x !== o && id(x) === id(o)) : [];
+}
+function viewOrg(a) {
+  setNav('teams');
+  const o = orgs().get(orgNumber(a));
+  if (!o) return notFound('organization', 'orgs');
+  const all = orgStats(o.teams), places = gradePlaces(), at = new Map(), one = o.teams.length === 1;
+  for (const t of o.teams) for (const ev of new Set(D.regsT.get(t.id) || [])) if (D.events.has(ev)) at.set(ev, [...(at.get(ev) || []), t]);
+  const evs = [...at].map(([ev, teams]) => ({ e: D.events.get(ev), teams })).sort((x, y) => (x.e.start < y.e.start ? -1 : x.e.start > y.e.start ? 1 : x.e.id - y.e.id));
+  const today = evs.filter(({ e, teams }) => teams.some((t) => playsToday(e, t.id))), rest = evs.filter((x) => !today.includes(x));
+  const up = rest.filter(({ e }) => !e.played && !cancelled(e) && lastDay(e) >= TODAY), past = rest.filter(({ e }) => e.played).reverse();
+  follow([...new Set([...today, ...evs.slice().reverse()].map(({ e }) => e.id))]); // only the first three are asked for, and a league from weeks ago mustn't take today's place
+  // High school, middle school, then teams RECF lists without a grade.
+  const grades = [...new Set(o.teams.map((t) => t.grade || ''))].sort((x, y) => !x - !y || (x < y ? -1 : 1)), real = grades.filter(Boolean), mixed = real.length > 1, key = UI.otSort || 'rating';
+  const row = (g) => orgBoard(g).find((x) => x.o === o);
+  // Its place in a division. With more than one, a tap goes to the teams of that one.
+  const spot = (g) => {
+    const r = row(g), word = g.toLowerCase(), t = one && places.get(o.teams[0].id);
+    const [v, l, more] = r.n ? [`#${r.n}`, `of ${orgBoard(g).placed} ranked ${word} organizations`, r.rn ? `#${r.rn} of ${r.near} in ${o.region}` : '']
+      : t ? [`#${t.n}`, `of ${places.of.get(g)} ranked ${word} teams`, t.rn ? `#${t.rn} in ${o.region}` : ''] : ['–', word, r.teams < ORG_TOP ? 'One team, so no rank' : `No rank until ${ORG_TOP} teams are rated`];
+    const inner = `<b>${v}</b><span>${esc(l)}</span>${more ? `<small>${esc(more)}</small>` : ''}`;
+    return mixed ? `<button type="button" class="f" data-act="orgdiv" data-v="${esc(g)}">${inner}</button>` : `<div class="f">${inner}</div>`;
+  };
+  const wins = (r) => `${r.w}-${r.l}-${r.t}`, titles = (n) => (n === 1 ? 'tournament title' : 'tournament titles');
+  const division = (g) => {
+    const teams = o.teams.filter((t) => (t.grade || '') === g), r = g && row(g);
+    const rows = teams.map((t) => ({ ...stat(t.id), id: t.id, ...(places.has(t.id) ? { place: places.get(t.id).n, near: places.get(t.id).rn } : {}) }));
+    const cols = [
+      { k: 'team', h: 'Team', r: (s) => teamLink(s.id), v: (s) => D.teams.get(s.id).number, asc: true },
+      // Among teams of its own grade, unlike the rank on a team's page, so the heading says which.
+      ...(g ? [{ k: 'place', h: `${g.replace(/(\w)\w*\s*/g, '$1')} rank`, n: 1, r: (s) => s.place ?? '–', v: (s) => s.place, asc: true }] : []),
+      ...(g && o.region ? [{ k: 'near', h: `In ${o.region}`, n: 1, hide: 1, r: (s) => s.near ?? '–', v: (s) => s.near, asc: true }] : []),
+      { k: 'skills', h: 'Skills', n: 1, r: (s) => skillCell(s.skills, s.skDr, s.skPr), v: (s) => s.skills || null },
+      { k: 'opr', h: 'OPR', n: 1, hide: 1, r: (s) => fmt1(s.opr), v: (s) => s.opr },
+      { k: 'rating', h: 'TrueSkill', n: 1, r: (s) => (s.rating == null ? '–' : `<b>${fmt1(s.rating)}</b>`), v: (s) => s.rating },
+      { k: 'rec', h: 'W-L-T', n: 1, r: (s) => (s.games ? wins(s) : '–'), v: (s) => (s.games ? s.winPct : null) },
+    ];
+    const about = r ? [mixed && r.games ? `${wins(r)} record, ${pct(r.winPct)} win rate` : '', mixed && r.titles ? `${r.titles} ${titles(r.titles)}` : '', r.top == null ? '' : `two best teams average ${fmt1(r.top)} TrueSkill`].filter(Boolean).join(' · ') : '';
+    return `<section class="panel orgdiv" data-grade="${esc(g)}"><h2 tabindex="-1">${esc(g || 'Grade not listed')} <span class="muted small">${count(teams.length, 'team')}</span></h2>${about ? `<p class="muted small">${esc(about[0].toUpperCase() + about.slice(1))}</p>` : ''}
+      ${table(cols, sortTable(rows, cols, key, 'ot'), key, 'ot')}</section>`;
+  };
+  // Which of its teams are at an event, with the place each took or has. RECF also ranks teams that signed up and never played.
+  const who = ({ e, teams }, to, over) => {
+    const rk = new Map(), idle = new Set();
+    for (const r of D.rankE.get(e.id) || []) if (r.w || r.l || r.t) rk.set(r.team, r.rank); else idle.add(r.team);
+    return `<span class="orgat">${[...teams].sort((x, y) => (rk.get(x.id) ?? 1e9) - (rk.get(y.id) ?? 1e9)).map((t) => `<span><a class="tm" href="#${to(t)}">${esc(t.number)}</a>${rk.has(t.id) ? ` <small>#${rk.get(t.id)}</small>` : over && idle.has(t.id) ? ' <small>no matches</small>' : ''}${over && stat(t.id).titles.includes(e.id) ? ' <small class="pill gold">Champion</small>' : ''}</span>`).join('')}</span>`;
+  };
+  const line = (over) => (x) => `<div class="evrow"><time>${esc(fmtRange(x.e))}</time><span><a href="#event-${x.e.id}"><b>${esc(x.e.name)}</b></a><small>${esc(place(x.e))}</small>${who(x, (t) => `team-${esc(t.number)}`, over)}</span></div>`;
+  const list = (xs, n, over, more) => xs.slice(0, n).map(line(over)).join('') + (xs.length > n ? `<details><summary>${count(xs.length - n, more)}</summary>${xs.slice(n).map(line(over)).join('')}</details>` : '');
+  // A league that began weeks ago has no known next day, so an event with a date comes before it.
+  const next = today.length ? null : up.find((x) => x.e.start >= TODAY) || up[0], played = all.games || all.skills, also = sameName(o);
+  const coming = up.length ? `<div class="panel"><h3>Coming up</h3>${list(up, 4, false, 'more event')}</div>` : played && !today.length ? '<div class="panel"><h3>Coming up</h3><p class="muted small" style="margin:0">No events on the calendar yet.</p></div>' : '';
+  view.innerHTML = `
+    <div class="head"><div><div class="sub" style="margin:0 0 8px"><span>Organization</span> <span>${esc(place(o))}</span></div>
+      <h1>${esc(o.number)}</h1>${o.name ? `<div class="sub" style="font-size:17px;color:var(--ink)">${esc(o.name)}</div>` : ''}
+      <div class="sub"><span>${count(o.teams.length, 'team')}</span>${mixed && all.games ? ` <span>${wins(all)} combined record</span>` : ''}${played ? '' : ' <span>No results yet this season</span>'}</div>
+      ${also.length ? `<div class="sub"><span>Same name, other number: ${also.map((x) => `<a class="orgto" href="#org-${esc(x.number)}">${esc(x.number)}</a> (${count(x.teams.length, 'team')})`).join(', ')}</span></div>` : ''}
+      ${next ? `<div class="sub"><span>Next: <a class="orgto" href="#event-${next.e.id}">${esc(next.e.name)}</a>, ${esc(fmtRange(next.e))}${one ? '' : `, ${count(next.teams.length, 'team')}`}</span></div>` : ''}</div>
+      <div>${shareBtn(o.teams.filter((t) => { const s = stat(t.id); return s.games || s.skills; }).length > 1 ? `org/${o.number}/?app` : `#org-${o.number}`, `${o.number} ${o.name}`.trim())}</div></div>
+    ${played ? `<div class="figs orgfigs">
+      ${real.map(spot).join('')}
+      ${mixed ? '' : fig(all.games ? wins(all) : '–', `${one ? 'record' : 'combined record'}${all.games ? ` · ${pct(all.winPct)} win rate` : ''}`)}
+      ${fig(all.skills?.skills || '–', `best skills${all.skills && !one ? ` · ${D.teams.get(all.skills.id).number}` : ''}`, all.skills ? skillParts(all.skills.skDr, all.skills.skPr) : '')}
+      ${fig(all.titles, titles(all.titles))}
+    </div>` : ''}
+    ${today.map((x) => `<div class="panel orgday"><h3>Today at <a href="#event-${x.e.id}">${esc(x.e.name)}</a></h3>${liveTag(x.e.id)}${who(x, (t) => `today-${x.e.id}-${esc(t.number)}`)}<p class="muted small">Pick a team to open tournament mode for it.</p></div>`).join('')}
+    ${played ? ORG_HELP : ''}
+    <div class="stackv">${played ? '' : coming}${grades.map(division).join('')}${played ? coming : ''}
+      ${past.length ? `<div class="panel"><h3>Results by event</h3><p class="muted small" style="margin:0 0 6px">Numbers are places after the qualifying matches.</p>${list(past, 8, true, 'earlier event')}</div>` : ''}</div>`;
+}
+const teamTabs = (on) => `<div class="seg boards">${[['teams', 'Teams'], ['orgs', 'Organizations']].map(([k, n]) => `<a href="#${k}" ${k === on ? 'aria-current="page"' : ''}>${n}</a>`).join('')}</div>`;
+const og = { q: '', region: '', page: 0 };
+// `#orgs-Texas` opens the list with that region picked, from the pages that have one. After that the list keeps its own filters.
+const orgsIn = (region) => `#orgs${region ? `-${esc(encodeURIComponent(region))}` : ''}`;
+function viewOrgs(at) {
+  setNav('teams');
+  const grade = gradeSwitch([...D.teams.keys()]), board = orgBoard(grade.on), regions = [...new Set([...orgs().values()].map((o) => o.region).filter(Boolean))].sort();
+  const q = plain(og.q.trim()), team = /^(\d+)([a-z]*)$/.exec(q.replace(/[\s-]/g, '')); // 1898, or one of its teams: 1898r
+  if (at) {
+    try { at = decodeURIComponent(at); } catch { at = ''; }
+    if (regions.includes(at)) Object.assign(og, { region: at, q: '', page: 0 });
+    history.replaceState(history.state, '', '#orgs');
+    if (og.region === at) return viewOrgs();
+  }
+  const hit = ({ o }) => !q || o.find.includes(q) || (team && (team[2] ? o.number === team[1] : o.number.startsWith(team[1])));
+  const inside = board.filter((r) => (!og.region || r.o.region === og.region) && hit(r));
+  // Someone who types a number wants that organization, also when a filter from before leaves it out.
+  const wide = q && !inside.length && (og.region || grade.on) ? orgBoard('').filter(hit) : [], rows = wide.length ? wide : inside, near = og.region && !wide.length;
+  const key = UI.ogSort || 'top';
+  const cols = [
+    { k: 'n', h: '#', n: 1, r: (r) => (near ? r.rn : r.n) ?? '–' },
+    { k: 'org', h: 'Organization', r: ({ o }) => `<a class="tl" href="#org-${esc(o.number)}"><span class="tm">${esc(o.number)}</span><span class="nm">${esc([o.name, o.region].filter(Boolean).join(' · '))}</span></a>`, v: (r) => +r.o.number, asc: true },
+    { k: 'top', h: 'Top 2', n: 1, r: (r) => (r.top == null ? '–' : `<b>${fmt1(r.top)}</b>`), v: (r) => r.top },
+    { k: 'teams', h: 'Teams', n: 1, r: (r) => r.teams, v: (r) => r.teams },
+    { k: 'rec', h: 'W-L-T', n: 1, hide: 1, r: (r) => (r.games ? `${r.w}-${r.l}-${r.t}` : '–'), v: (r) => r.winPct },
+    { k: 'skills', h: 'Best skills', n: 1, hide: 1, r: (r) => (r.skills ? skillCell(r.skills.skills, r.skills.skDr, r.skills.skPr) : '–'), v: (r) => r.skills?.skills },
+    { k: 'titles', h: 'Titles', n: 1, r: (r) => r.titles || '–', v: (r) => r.titles },
+  ];
+  const sorted = sortTable(rows, cols, key, 'og'), page = Math.min(og.page, Math.max(0, Math.ceil(sorted.length / 100) - 1));
+  view.innerHTML = `
+    ${teamTabs('orgs')}
+    <div class="head"><div><h1>Organizations</h1><div class="sub">Schools and clubs, ranked by the average TrueSkill of their two best teams. ${count(rows.length, 'organization')}, ${rows.filter((r) => r.n).length.toLocaleString()} ranked${near ? ` in ${esc(og.region)}` : ''}.</div></div></div>
+    ${ORG_HELP}
+    <input type="search" id="ogQ" class="wide" placeholder="Number or school" value="${esc(og.q)}" aria-label="Search organizations">
+    <div class="filters open">${grade.html}<select id="ogRegion" aria-label="Region"><option value="">All regions</option>${regions.map((r) => `<option ${og.region === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select></div>
+    ${wide.length ? `<p class="muted small" role="status">No matches in ${esc([og.region, grade.on].filter(Boolean).join(', '))}, so this searches everywhere.</p>` : ''}
+    <div class="panel rgpanel">${rows.length ? table(cols, sorted.slice(page * 100, page * 100 + 100), key, 'og') : '<div class="empty">No organizations match.</div>'}
+    ${sorted.length > 100 ? `<div class="pager"><span class="muted small">${page * 100 + 1}–${Math.min(sorted.length, page * 100 + 100)} of ${sorted.length}</span><button class="btn ghost" data-act="ogpage" data-v="${page - 1}" ${page === 0 ? 'disabled' : ''}>Previous</button><button class="btn ghost" data-act="ogpage" data-v="${page + 1}" ${(page + 1) * 100 >= sorted.length ? 'disabled' : ''}>Next</button></div>` : ''}</div>`;
 }
 // OPR and DPR swing wildly on a few matches, so a team needs this many rated qualifiers to be placed.
 const OPR_MIN = 10;
@@ -1841,7 +2018,7 @@ function viewRankings(by) {
   const page = Math.min(UI.rkPage || 0, Math.max(0, Math.ceil(sorted.length / 100) - 1));
   view.innerHTML = `
     ${boards(board === 'rating' ? 'rankings' : `rankings-${board}`)}
-    <div class="head"><div><h1>${{ rating: 'Team rankings', opr: 'Best offense (OPR)', dpr: 'Best defense (DPR)' }[board]}</h1><div class="sub">${{ rating: 'Ranked by TrueSkill, from match wins and losses.', opr: 'About how many points a team adds in a match. Higher is better.', dpr: 'About how many points opponents score against a team in a match. Lower is better.' }[board]} ${count(rows.length, 'team')}${board === 'rating' ? '' : ` with at least ${OPR_MIN} qualification matches`}.</div></div></div>
+    <div class="head"><div><h1>${{ rating: 'Team rankings', opr: 'Best offense (OPR)', dpr: 'Best defense (DPR)' }[board]}</h1><div class="sub">${{ rating: 'Ranked by TrueSkill, from match wins and losses.', opr: 'About how many points a team adds in a match. Higher is better.', dpr: 'About how many points opponents score against a team in a match. Lower is better.' }[board]} ${count(rows.length, 'team')}${board === 'rating' ? '' : ` with at least ${OPR_MIN} qualification matches`}. <a class="orgto" href="${orgsIn(UI.rkRegion)}">Rank organizations instead</a></div></div></div>
     ${HELP}
     <div class="filters">${grade.html}<select id="rkRegion" aria-label="Region"><option value="">All regions</option>${[...regions.add(UI.rkRegion || '')].filter(Boolean).sort().map((r) => `<option ${UI.rkRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select><input type="search" id="rkQ" aria-label="Filter teams" placeholder="Filter teams" value="${esc(UI.rkQ || '')}" style="flex:1 1 200px"></div>
     <div class="panel">${rows.length ? table(cols, sorted.slice(page * 100, page * 100 + 100), key, 'rk') : `<div class="empty">${q || UI.rkRegion || grade.on ? 'No teams match these filters.' : 'No teams with results yet.'}</div>`}
@@ -1968,7 +2145,7 @@ function viewNotes() {
       <button class="btn" data-act="nimport" style="margin-top:8px">Add to this device</button> <span id="imsg" class="saved"></span></details></div>`;
 }
 
-function notFound(what) { view.innerHTML = `<div class="empty">That ${esc(what)} isn't in this season's data. <a href="#events">Back to events</a></div>`; }
+function notFound(what, back = 'events') { view.innerHTML = `<div class="empty">That ${esc(what)} isn't in this season's data. <a href="#${back}">Back to ${NAMES[back].toLowerCase()}</a></div>`; }
 
 // ------------------------------------------------------------------ routing & actions
 let matchEv = 0;
@@ -1986,12 +2163,16 @@ function route() {
   document.body.classList.remove('home');
   const team = ['team', 'compare', 'predict'].includes(name) ? teamAt(a) : null;
   if (name === 'team' && team && a !== team.number) history.replaceState(history.state, '', `#team-${team.number}`); // so what gets shared keeps working
-  const seen = name === 'team' ? team?.key : name === 'event' ? D.events.get(+a)?.sku : null;
+  const org = name === 'org' ? orgs().get(orgNumber(a)) : null;
+  if (org && a !== org.number) history.replaceState(history.state, '', `#org-${org.number}`); // #org-1898R
+  const seen = name === 'team' ? team?.key : org ? org.number : name === 'event' ? D.events.get(+a)?.sku : null;
   if (seen) store.set('recent', [[name, seen], ...store.get('recent', []).filter((x) => x[1] !== seen)].slice(0, 6));
   if (Object.hasOwn(window.scoutMore.pages, name)) return window.scoutMore.pages[name](a, b, kit);
   if (name === 'today') return viewToday(a, b, h.split('-')[3]);
   if (name === 'event') return viewEvent(+a, b);
   if (name === 'team') return viewTeam(team?.id);
+  if (name === 'org') return viewOrg(a);
+  if (name === 'orgs') return viewOrgs(h.slice(5));
   if (name === 'rankings') return viewRankings(a);
   if (name === 'skills') return viewSkills(a);
   if (name === 'regions') return viewRegions();
@@ -2004,7 +2185,7 @@ function route() {
   return viewHome();
 }
 // What the pages in more.js may use, and src/scout/pages.ts, which makes the pages for search engines.
-const kit = { toast, get grade() { return UI.grade || ''; }, set grade(v) { UI.grade = v; UI.rkPage = UI.skPage = 0; saveUI(); }, busy: () => typing() || [...view.querySelectorAll('input[type=text]:not(#mq)')].some((x) => x.value !== x.defaultValue), $, esc, avatar, typeTag, view, store, setNav, stat, seasonStats, skillsBoard, skillParts, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, count, fmtWhen, copyText, HELP, cancelled, eventOPR, champions, rerender: () => rerender(), get D() { return D; } };
+const kit = { toast, get grade() { return UI.grade || ''; }, set grade(v) { UI.grade = v; UI.rkPage = UI.skPage = og.page = 0; saveUI(); }, busy: () => typing() || [...view.querySelectorAll('input[type=text]:not(#mq)')].some((x) => x.value !== x.defaultValue), $, esc, avatar, typeTag, view, store, setNav, stat, seasonStats, skillsBoard, skillParts, teamLink, tagP, place, fmtDate, fmtRange, lastDay, goodTime, fmt1, fmt0, matchName, clock, ratingLabel, PROG, count, fmtWhen, copyText, HELP, cancelled, eventOPR, champions, orgs, orgName, orgNumber, orgBoard, orgStats, sameName, ORG_HELP, findOrgs, orgTeams, teamTabs, rerender: () => rerender(), get D() { return D; } };
 
 // Someone is writing something that drawing the page anew would lose. The filter above the matches (#mq) is kept, so it doesn't count.
 const typing = () => view.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
@@ -2065,12 +2246,12 @@ function joinNotes(a, b) {
 const toTop = (sel) => { const el = view.querySelector(sel); if (el) window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 90); };
 
 document.addEventListener('click', (e) => {
-  // The whole row of a region opens it, not just its name.
-  const rg = !e.target.closest('a') && e.target.closest('[data-tbl=rg] tbody tr');
+  // The whole row of a region or organization opens it, not just its name.
+  const rg = !e.target.closest('a') && e.target.closest(':is([data-tbl=rg],[data-tbl=og]) tbody tr');
   if (rg) { location.hash = rg.querySelector('a').getAttribute('href'); return; }
   const th = e.target.closest('th[data-sort]');
   if (th) { const tbl = th.closest('table').dataset.tbl; const k = th.dataset.sort; UI.rev = { ...UI.rev, [tbl]: th.classList.contains('on') && !UI.rev?.[tbl] }; // a second press turns the order around
-    ({ et: () => (UI.etSort = k), es: () => (UI.esSort = k), rg: () => (UI.rgSort = k), rt: () => (UI.rtSort = k), fp: () => (UI.fpSort = k), rk: () => ((UI.rkSort = k), (UI.rkPage = 0)) })[tbl]?.(); saveUI(); return rerender(); }
+    ({ et: () => (UI.etSort = k), es: () => (UI.esSort = k), rg: () => (UI.rgSort = k), rt: () => (UI.rtSort = k), ot: () => (UI.otSort = k), og: () => ((UI.ogSort = k), (og.page = 0)), fp: () => (UI.fpSort = k), rk: () => ((UI.rkSort = k), (UI.rkPage = 0)) })[tbl]?.(); saveUI(); return rerender(); }
   const b = e.target.closest('[data-act]'); if (!b) return;
   const act = b.dataset.act, team = b.dataset.team ? D.teams.get(+b.dataset.team) : null;
   if (act === 'hometab') { UI.homeTab = b.dataset.v; saveUI(); return rerender(); }
@@ -2088,6 +2269,8 @@ document.addEventListener('click', (e) => {
   if (act === 'sksort') { UI.skSort = b.dataset.v; UI.skPage = 0; saveUI(); rerender(); document.querySelector(`.sksort.${UI.skSort}`)?.focus({ preventScroll: true }); return; }
   if (act === 'skpage') { UI.skPage = +b.dataset.v; saveUI(); rerender(); return toTop('.skpanel'); }
   if (act === 'rkpage') { UI.rkPage = +b.dataset.v; saveUI(); rerender(); return toTop('[data-tbl=rk]'); }
+  if (act === 'orgdiv') { const at = `.orgdiv[data-grade="${CSS.escape(b.dataset.v)}"]`; toTop(at); view.querySelector(`${at} h2`)?.focus({ preventScroll: true }); return; }
+  if (act === 'ogpage') { og.page = +b.dataset.v; rerender(); return toTop('[data-tbl=og]'); }
   if (act === 'async') { b.disabled = true; return window.scoutAccount.sync().then(rerender); }
   if (act === 'asignout') { b.disabled = true; return window.scoutAccount.signOut().then(rerender, (err) => { b.disabled = false; $('#amsg').textContent = err.message; }); }
   if (act === 'adelete') {
@@ -2156,17 +2339,18 @@ document.addEventListener('click', (e) => {
   }
 });
 document.addEventListener('change', (e) => {
-  if (e.target.id === 'grade') { evShown = 40; UI.grade = e.target.value; UI.rkPage = 0; UI.skPage = 0; saveUI(); rerender(); }
+  if (e.target.id === 'grade') { evShown = 40; UI.grade = e.target.value; UI.rkPage = UI.skPage = og.page = 0; saveUI(); rerender(); }
   if (e.target.id === 'evRegion') { evShown = 40; UI.evRegion = e.target.value; saveUI(); rerender(); }
   if (e.target.id === 'skRegion') { UI.skRegion = e.target.value; UI.skPage = 0; saveUI(); rerender(); }
+  if (e.target.id === 'ogRegion') { og.region = e.target.value; og.page = 0; rerender(); }
   if (e.target.id === 'rkRegion') { UI.rkRegion = e.target.value; UI.rkPage = 0; saveUI(); rerender(); }
 });
 let qTimer;
 document.addEventListener('input', (e) => {
   if (e.target.id === 'mq') { matchQ = e.target.value; return renderMatches(+e.target.dataset.ev); }
-  if (e.target.id === 'rkQ' || e.target.id === 'skQ') {
+  if (['rkQ', 'skQ', 'ogQ'].includes(e.target.id)) {
     clearTimeout(qTimer); const id = e.target.id, v = e.target.value;
-    qTimer = setTimeout(() => { if (id === 'skQ') { UI.skQ = v; UI.skPage = 0; } else { UI.rkQ = v; UI.rkPage = 0; } saveUI(); rerender(); const el = $('#' + id); if (el) { el.focus(); el.setSelectionRange(v.length, v.length); } }, 250);
+    qTimer = setTimeout(() => { if (id === 'ogQ') { og.q = v; og.page = 0; } else if (id === 'skQ') { UI.skQ = v; UI.skPage = 0; } else { UI.rkQ = v; UI.rkPage = 0; } saveUI(); rerender(); const el = $('#' + id); if (el) { el.focus(); el.setSelectionRange(v.length, v.length); } }, 250);
   }
 });
 
@@ -2182,7 +2366,13 @@ function bindSearch(input) {
     const teams = [...D.teams.values()].filter((t) => byNumber(t) || (q.length > 2 && `${t.name || ''} ${t.org || ''}`.toLowerCase().includes(q))).sort((a, b) => byNumber(b) - byNumber(a) || (stat(b.id).games || 0) - (stat(a.id).games || 0)).slice(0, 10);
     const words = plain(q).split(/\s+/);
     const evs = q.length > 2 ? [...D.events.values()].filter((e) => { const x = plain(`${e.name} ${e.city} ${e.region}`); return words.every((w) => x.includes(w)); }).sort((a, b) => (until(b) >= TODAY) - (until(a) >= TODAY) || (a.start < b.start ? -1 : 1)).slice(0, 5) : [];
-    box.innerHTML = teams.map((t) => `<a href="#team-${esc(t.number)}">${tagP(t.prog)} <b>${esc(t.number)}</b> <small>${esc(t.name || '')} · ${esc(place(t))}</small></a>`).join('') + evs.map((e) => `<a href="#event-${e.id}">${tagP(e.prog)} <span>${esc(e.name)}</span> <small>${esc(fmtRange(e))}</small></a>`).join('') || '<p class="muted">No matches</p>';
+    const clubs = findOrgs(q).slice(0, 3), club = (o) => `<a href="#org-${esc(o.number)}"><b>${esc(o.number)}</b> <small>${esc(orgTeams(o))}</small></a>`;
+    // For a whole team number the team comes first, then its organization.
+    const own = teams.some((t) => t.number.toLowerCase() === tight) ? orgs().get(orgNumber(tight)) : null;
+    // So does a team with exactly this name, unless the school is called that.
+    const same = (name) => plain(name || '') === plain(q), first = teams.some((t) => same(t.name)) && !clubs.some((o) => o.number === tight || same(o.name));
+    const schools = clubs.map(club).join('');
+    box.innerHTML = (first ? '' : schools) + teams.map((t) => `<a href="#team-${esc(t.number)}">${tagP(t.prog)} <b>${esc(t.number)}</b> <small>${esc([t.name, place(t)].filter(Boolean).join(' · '))}</small></a>`).join('') + (own?.teams.length > 1 ? club(own) : '') + (first ? schools : '') + evs.map((e) => `<a href="#event-${e.id}">${tagP(e.prog)} <span>${esc(e.name)}</span> <small>${esc(fmtRange(e))}</small></a>`).join('') || '<p class="muted">No matches</p>';
     box.hidden = false;
   });
   input.addEventListener('keydown', (e) => {

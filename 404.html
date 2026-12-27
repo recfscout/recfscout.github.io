@@ -20,8 +20,8 @@
 <div class="head"><div><h1>Page not found</h1></div></div>
 <p class="lede" id="why">There is nothing at this address. The team or event may not have results yet, or the link has a mistake in it.</p>
 <a class="btn open" id="open" href="/">Search in the app</a>
-<script>{const m=/\/team\/([a-z0-9]{1,10})\/?$/i.exec(location.pathname);if(m){const n=m[1].toUpperCase(),a=document.getElementById('open');a.href+='#team-'+n;a.textContent='Look for '+n+' in the app';document.getElementById('why').textContent='There is no page for team '+n+'. It may not have results yet, but the app may know it.';}}</script>
+<script>{const m=/\/(team|org)\/([a-z0-9]{1,10})\/?$/i.exec(location.pathname);if(m){const n=m[2].toUpperCase(),a=document.getElementById('open'),kind=m[1].toLowerCase();a.href+='#'+kind+'-'+n;a.textContent='Look for '+n+' in the app';document.getElementById('why').textContent='There is no page for '+(kind==='org'?'organization ':'team ')+n+'. It may not have results yet, but the app may know it.';}}</script>
 </main>
-<p class="site-note">Unofficial scouting app. Not affiliated with RECF. <a href="/regions/">Regions</a> · <a href="/guides/">Guides</a> · <a href="/match-predictor/">Match predictor</a> · <a href="/recaps/">Weekly recaps</a> · <a href="/privacy/">Privacy</a></p>
+<p class="site-note">Unofficial scouting app. Not affiliated with RECF. <a href="/orgs/">Organizations</a> · <a href="/regions/">Regions</a> · <a href="/guides/">Guides</a> · <a href="/match-predictor/">Match predictor</a> · <a href="/recaps/">Weekly recaps</a> · <a href="/privacy/">Privacy</a></p>
 </body>
 </html>
