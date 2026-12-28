@@ -957,6 +957,14 @@ function eventGrades(id) {
   if (!S.eg.has(id)) S.eg.set(id, new Set((D.regsE.get(id) || []).map((t) => D.teams.get(t)?.grade).filter(Boolean)));
   return S.eg.get(id);
 }
+// RECF lists some events once for each grade, on one day under one name. For those, the grade it is for, so they don't look like copies.
+function twinGrade(e) {
+  const key = (x) => `${plain(x.name).replace(/\s+/g, ' ').trim()}|${x.start}`;
+  if (!S.twins) { S.twins = new Map(); for (const x of D.events.values()) S.twins.set(key(x), (S.twins.get(key(x)) || 0) + 1); }
+  if (S.twins.get(key(e)) < 2) return '';
+  const g = [...eventGrades(e.id)];
+  return D.info[e.id]?.g || (g.length === 1 ? g[0] : '');
+}
 let evShown = 40, evQ = '', evMonth = '', evDay = '';
 const plain = (s) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 function leaderboard(prog) {
@@ -1134,10 +1142,11 @@ function viewAccount() {
     try { newPhoto = await smallPhoto(file); show(); $('#pmsg').textContent = 'Save to keep it'; } catch { $('#pmsg').textContent = "That picture can't be opened. Try a JPG or PNG."; }
   });
 }
-// Which grade an event is for: by who signed up, or by its name before anyone has.
+// Which grade an event is for: by who signed up, or before anyone has by RECF's list or its name.
 function forGrade(e, grade) {
-  const g = eventGrades(e.id);
+  const g = eventGrades(e.id), only = D.info[e.id]?.g;
   if (g.size) return g.has(grade);
+  if (only) return only === grade;
   const hs = /high school|\bhs\b/i.test(e.name), ms = /middle school|\bms\b/i.test(e.name);
   return hs === ms || (grade === 'High School' ? hs : ms);
 }
@@ -1171,7 +1180,7 @@ function viewEvents() {
   const row = (e) => {
     const n = (D.regsE.get(e.id) || []).length, end = lastDay(e);
     const more = end !== e.start && until(e) === end ? (e.start < dayOn(e) ? `since ${fmtDate(e.start)}` : `to ${fmtDate(end)}`) : '';
-    return `<a class="evt ${TYPE_KIND[eventType(e)] || ''}" href="#event-${e.id}"><b>${esc(e.name)}</b><span class="meta">${typeTag(e)}${streamTag(e)}<span>${esc(place(e))}</span>${more ? `<span>${esc(more)}</span>` : ''}</span>${n ? `<span class="nt"><b>${n}</b> ${n === 1 ? 'team' : 'teams'}</span>` : ''}</a>`;
+    return `<a class="evt ${TYPE_KIND[eventType(e)] || ''}" href="#event-${e.id}"><b>${esc(e.name)}</b><span class="meta">${typeTag(e)}${streamTag(e)}${twinGrade(e) ? `<b>${esc(twinGrade(e))}</b>` : ''}<span>${esc(place(e))}</span>${more ? `<span>${esc(more)}</span>` : ''}</span>${n ? `<span class="nt"><b>${n}</b> ${n === 1 ? 'team' : 'teams'}</span>` : ''}</a>`;
   };
   const part = (d, o) => parseDay(d).toLocaleDateString(undefined, o);
   const near = (d) => (d === TODAY ? 'Today' : d === dayFrom(1) ? 'Tomorrow' : part(d, { weekday: 'short' }));
@@ -1262,7 +1271,7 @@ function viewEvent(id, tab) {
   const grade = gradeSwitch(regs);
   evGrade = grade.on;
   view.innerHTML = `
-    <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtRange(e, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${typeTag(e) || (e.qual ? `<span class="pill">${esc(e.qual)}</span>` : '')} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''} ${streamTag(e, true)}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div><div>${shareBtn(regs.length || e.played ? `event/${e.sku}/?app` : `#event-${id}`, e.name)}</div></div>
+    <div class="head"><div><div class="sub" style="margin:0 0 8px">${tagP(e.prog)} <span>${esc(fmtRange(e, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }))}</span> <span>${esc(place(e))}</span> ${twinGrade(e) ? `<span>${esc(twinGrade(e))}</span>` : ''} ${typeTag(e) || (e.qual ? `<span class="pill">${esc(e.qual)}</span>` : '')} ${e.status ? `<span class="pill">${esc(e.status)}</span>` : ''} ${streamTag(e, true)}</div><h1>${esc(e.name)} ${pinBtn(e)}</h1><div class="sub">${esc(e.sku)} · ${regs.length} teams${upcoming ? ` · ${regs.filter((t) => stat(t).games || stat(t).opr != null).length} have played this season` : ''}</div></div><div>${shareBtn(regs.length || e.played ? `event/${e.sku}/?app` : `#event-${id}`, e.name)}</div></div>
     ${champs.map((c) => `<div class="champ">Champions${champs.length > 1 ? ' · division ' + c.div : ''} ${c.teams.length ? c.teams.map((t) => teamLink(t, { name: false })).join(' ') : '<span>not decided</span>'}<small>${esc(c.detail)}</small></div>`).join('')}
     ${watched()?.ev === id || onNow(e, champs) ? queueBox(id) : e.start > dayFrom(1) && !cancelled(e) ? '<p class="muted small">Queue alerts can be turned on here the day before the event.</p>' : ''}
     ${liveTag(id)}
@@ -2415,7 +2424,7 @@ function bindSearch(input) {
     // So does a team with exactly this name, unless the school is called that.
     const same = (name) => plain(name || '') === plain(q), first = teams.some((t) => same(t.name)) && !clubs.some((o) => o.number === tight || same(o.name));
     const schools = clubs.map(club).join('');
-    box.innerHTML = (first ? '' : schools) + teams.map((t) => `<a href="#team-${esc(t.number)}">${tagP(t.prog)} <b>${esc(t.number)}</b> <small>${esc([t.name, place(t)].filter(Boolean).join(' · '))}</small></a>`).join('') + (own?.teams.length > 1 ? club(own) : '') + (first ? schools : '') + evs.map((e) => `<a href="#event-${e.id}">${tagP(e.prog)} <span>${esc(e.name)}</span> <small>${esc(fmtRange(e))}</small></a>`).join('') || '<p class="muted">No matches</p>';
+    box.innerHTML = (first ? '' : schools) + teams.map((t) => `<a href="#team-${esc(t.number)}">${tagP(t.prog)} <b>${esc(t.number)}</b> <small>${esc([t.name, place(t)].filter(Boolean).join(' · '))}</small></a>`).join('') + (own?.teams.length > 1 ? club(own) : '') + (first ? schools : '') + evs.map((e) => `<a href="#event-${e.id}">${tagP(e.prog)} <span>${esc(e.name)}</span> <small>${esc([twinGrade(e), fmtRange(e)].filter(Boolean).join(' · '))}</small></a>`).join('') || '<p class="muted">No matches</p>';
     box.hidden = false;
   });
   input.addEventListener('keydown', (e) => {
