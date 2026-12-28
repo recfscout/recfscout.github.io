@@ -2556,6 +2556,29 @@ netNotice();
 if (navigator.serviceWorker) {
   navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'new-data') takeNew(); if (/^#[\w-]+$/.test(e.data?.go || '')) location.hash = e.data.go; });
 }
+// The page opens from its saved copy, so right after a publish that is the old app. Once sw.js has the new one, the page starts
+// again on it: at once if nobody has touched it yet, otherwise when they next change pages or come back to the app. Never in the
+// middle of something, and not twice in ten minutes, in case the old and new site take turns while a publish is spreading.
+let newApp = false, touched = false, hadCopy = !!navigator.serviceWorker?.controller, leftAt = 0;
+const busyNow = () => { const g = window.scoutAccount?.googleState(); return kit.busy() || unsaved() || !!view.querySelector('iframe') || !$('#toast').hidden || (!!qAudio && watching()) || !!(g?.busy || g?.note); };
+function startAgain() {
+  if (!newApp || !D || busyNow()) return;
+  try {
+    if (Date.now() - (JSON.parse(sessionStorage.getItem('scout.fresh'))?.at || 0) < 600000) return;
+    sessionStorage.setItem('scout.fresh', JSON.stringify({ at: Date.now(), hash: location.hash, y: window.scrollY }));
+  } catch { return; } // without this note it could go round and round
+  location.reload();
+}
+/** After starting again, the page is where it was. */
+function sameSpot() { try { const f = JSON.parse(sessionStorage.getItem('scout.fresh')); if (f && Date.now() - f.at < 20000 && f.hash === location.hash) window.scrollTo(0, f.y); } catch { /* top of the page */ } }
+// The first time someone visits, a copy takes over as well, but it is of the version they are looking at.
+navigator.serviceWorker?.addEventListener('controllerchange', () => { if (hadCopy) { newApp = true; if (!touched) startAgain(); } hadCopy = true; });
+for (const type of ['pointerdown', 'keydown', 'wheel']) document.addEventListener(type, () => { touched = true; }, { passive: true });
+window.addEventListener('hashchange', startAgain);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') { leftAt = Date.now(); return; }
+  if (Date.now() - leftAt > 300000) { touched = false; startAgain(); } // back after a while is like opening it
+});
 // Left open, the app looks for newly published results every five minutes. Asking is enough: sw.js answers from the saved copy,
 // compares it with the site, and says so when there is something new.
 let looked = Date.now();
@@ -2563,7 +2586,7 @@ function lookForNew() {
   if (document.visibilityState !== 'visible' || !navigator.onLine || !navigator.serviceWorker?.controller || Date.now() - looked < 300000) return;
   looked = Date.now();
   fetch(DATA).then((res) => res.body?.cancel()).catch(() => {});
-  // A phone can keep the app paused for days, so ask for a new version of the app itself too. It shows the next time the app starts.
+  // A phone can keep the app paused for days, so ask for a new version of the app itself too (see startAgain).
   navigator.serviceWorker.getRegistration().then((r) => r?.update()).catch(() => {});
 }
 setInterval(lookForNew, 60000);
@@ -2571,5 +2594,5 @@ document.addEventListener('visibilitychange', lookForNew);
 
 // The offline copy is made after the first draw, or the two downloads would slow each other down.
 const keepCopy = () => { navigator.serviceWorker?.register('sw.js').catch(() => {}); };
-download().then((raw) => { load(raw); seasonStats(); draw(); keepCopy(); netNotice(); if (newData) takeNew(); try { sessionStorage.removeItem('scout.again'); } catch {} runQueue(); window.scoutAccount?.sync(); }).catch((err) => { keepCopy(); view.innerHTML = `<div class="empty">Couldn't load season data: ${esc(err.message)}<br><button class="btn" type="button" onclick="location.reload()">Try again</button></div>`; });
+download().then((raw) => { load(raw); seasonStats(); draw(); sameSpot(); keepCopy(); netNotice(); if (newData) takeNew(); if (!touched) startAgain(); try { sessionStorage.removeItem('scout.again'); } catch {} runQueue(); window.scoutAccount?.sync(); }).catch((err) => { keepCopy(); view.innerHTML = `<div class="empty">Couldn't load season data: ${esc(err.message)}<br><button class="btn" type="button" onclick="location.reload()">Try again</button></div>`; });
 }

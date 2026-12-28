@@ -1,5 +1,5 @@
 /* Keeps a copy of the app and the season data so it opens at once, also with slow or no wifi. */
-const CACHE = 'scout-v51-af6f1f19';
+const CACHE = 'scout-v52-75b8aa6e';
 const SHELL = ['./', 'style.css', 'account.js', 'sync.js', 'score.js', 'more.js', 'app.js', 'visits.js', 'manifest.webmanifest', 'icon-180.png', 'logo.png', 'season.json'];
 // While working on the app, a changed file should show right away.
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(self.registration.scope).hostname);
@@ -45,7 +45,7 @@ async function data(e) {
 }
 
 // The app itself opens from the saved copy, without waiting for the network. All its files were saved together, so they always
-// fit each other. A new version is fetched in the background when CACHE changes, and shows the next time the app is opened.
+// fit each other. A new version is fetched in the background when CACHE changes, and app.js then starts the page again on it.
 async function shell(e) {
   const saved = await caches.match(e.request, { ignoreSearch: true });
   if (saved && !LOCAL) return saved;

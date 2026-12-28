@@ -77,18 +77,19 @@ function field({ setup = true, start = '' } = {}) {
   const cup = (x, y) => `<circle cx="${x}" cy="${y}" r="1.5" fill="#a6adb3" stroke="#2a2e32" stroke-width=".4"/>`;
   const goal = ({ x, y, kind }) => `<rect x="${x - 3}" y="${y - 3}" width="6" height="6" rx="1.3" fill="${kind === 'r' ? RED : kind === 'b' ? BLUE : '#1d2023'}" stroke="#0004" stroke-width=".3"/><circle cx="${x}" cy="${y}" r="1.6" fill="#0003" stroke="#0006" stroke-width=".4"/>`;
   const wall = (x, y, c) => `<circle cx="${x}" cy="${y - 3.3}" r="1.5" fill="#25282b"/><circle cx="${x}" cy="${y + 3.3}" r="1.5" fill="#25282b"/><circle cx="${x}" cy="${y}" r="1.6" fill="${c}" stroke="#25282b" stroke-width=".5"/>`;
-  const loader = (x, y, c) => `<path d="M${x} ${y - 2.4}h${x ? -3 : 3}l${x ? -0.9 : 0.9} .8v3.200l${x ? 0.9 : -0.9} .8H${x}" fill="none" stroke="${c}" stroke-width=".7"/>`;
+  // It reaches out over the wall, so it can still be seen with a robot in front of it.
+  const loader = (x, y, c) => { const d = x ? -1 : 1, out = x - d * 1.8; return `<path d="M${out} ${y - 2.4}h${d * 4.8}l${d * 0.9} .8v3.200l${d * -0.9} .8H${out}z" fill="none" stroke="${c}" stroke-width=".7"/>`; };
   // A pin standing on a goal, seen from above.
   const top = (x, y, c) => `<path d="M${x} ${y - 1.7} ${x + 1.7} ${y + 1.2}H${x - 1.7}z" fill="${c}" stroke="${c}" stroke-width="1" stroke-linejoin="round"/>`;
   const bar = (x, y, w, h) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${YEL}"/>`;
-  const zone = (x, y, c) => `<rect x="${x}" y="${y}" width="21.6" height="29.5" fill="${c}" opacity=".3"/>`;
+  const zone = (x, y, c) => `<rect x="${x}" y="${y}" width="20.5" height="28.8" fill="${c}" opacity=".3"/>`;
   const grid = [24, 48, 72, 96, 120].map((n) => `M${n} 0v144M0 ${n}h144`).join('');
   const lying = [[24, 20.4, 0, RED], [24, 28, 180, BLUE], [24, 116.6, 0, BLUE], [24, 124.2, 180, RED], [120, 20.4, 0, BLUE], [120, 28, 180, RED], [120, 116.6, 0, RED], [120, 124.2, 180, BLUE],
     [45.200, 45.200, -45, BLUE], [98.800, 45.200, 45, BLUE], [45.200, 98.800, -135, RED], [98.800, 98.800, 135, RED],
     [50.600, 50.800, -45, YEL], [93.400, 50.800, 45, YEL], [50.600, 93.200, -135, YEL], [93.400, 93.200, 135, YEL]];
   return `<svg viewBox="-6 -6 156 156" aria-hidden="true" class="pfield"><rect x="-5" y="-5" width="154" height="154" rx="1.5" fill="#c9ced3"/><rect width="144" height="144" fill="#5d6368"/>
-    ${start ? zone(0, 21.6, RED) + zone(0, 93.6, RED) : ''}${start === 'match' ? zone(122.4, 21.6, BLUE) + zone(122.4, 93.6, BLUE) : ''}
-    <path d="${grid}" stroke="#41464a" stroke-width=".35" fill="none"/><path d="M48 0v144M96 0v144M48 48.400h48M48 95.600h48" stroke="#fff" stroke-width=".9" fill="none"/>
+    ${start ? zone(0, 21.6, RED) + zone(0, 93.6, RED) : ''}${start === 'match' ? zone(123.5, 21.6, BLUE) + zone(123.5, 93.6, BLUE) : ''}
+    <path d="${grid}" stroke="#41464a" stroke-width=".35" fill="none"/><path d="M48.5 0v144M95.5 0v144M48.5 48.5h47M48.5 95.5h47" stroke="#fff" stroke-width=".9" fill="none"/>
     ${bar(11, -4.4, 26, 3.4)}${bar(59, -4.4, 26, 3.4)}${bar(59, 145, 26, 3.4)}${bar(107, 145, 26, 3.4)}
     <path d="M59-4.700h26M107 148.700h26" stroke="${BLUE}" stroke-width=".8"/><path d="M11-4.700h26M59 148.700h26" stroke="${RED}" stroke-width=".8"/>
     ${loader(0, 36, RED)}${loader(0, 108, RED)}${loader(144, 36, BLUE)}${loader(144, 108, BLUE)}
