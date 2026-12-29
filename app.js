@@ -375,17 +375,24 @@ async function askRecf(ev) {
     try {
       const best = new Map();
       for (const x of await recfList(`/events/${ev}/skills`)) {
-        const i = { driver: 2, programming: 3 }[x.type], row = best.get(x.team.id) || [ev, x.team.id, 0, 0];
-        if (i) row[i] = Math.max(row[i], x.score);
-        names[x.team.id] = [x.team.code, x.team.name]; best.set(x.team.id, row);
+        names[x.team.id] = [x.team.code, x.team.name];
+        best.set(x.team.id, [...(best.get(x.team.id) || []), x]);
       }
-      if (best.size) s = [...best.values()];
+      if (best.size) s = [...best].map(([team, runs]) => [ev, team, ...skillTotals(runs)]);
     } catch { /* later */ }
   }
   const news = JSON.stringify([m, r, s]) !== JSON.stringify([had?.m, had?.r, had?.s]);
   live.set(ev, { at: worse && had ? had.at : Date.now(), m, r, s, names });
   if (news) store.set('live', Object.fromEntries([...live].sort((x, y) => y[1].at - x[1].at).slice(0, 3)));
   return { news, missed };
+}
+// One team's skills runs at an event, as [driver, auto]. Since game manual 4.0 the two best coding runs count, and RECF hasn't said how
+// it will send them: added up in one row, as it has always sent one, or a row each. The same row twice is the list having moved between
+// two pages of it, not a second run. src/scout/export.ts has to add them up the same way (skillTotals).
+function skillTotals(runs) {
+  const best = (kind) => [...new Map(runs.filter((x) => kind.test(x.type)).map((x) => [JSON.stringify(x), x.score || 0])).values()].sort((a, b) => b - a);
+  const [dr = 0] = best(/driv/i), [one = 0, two = 0] = best(/prog|cod|auto/i);
+  return [dr, one + two];
 }
 // The published results with the live ones in place. A team RECF knows but the published results don't may be listed there
 // under a temporary id, so it is looked up by number.
@@ -702,6 +709,17 @@ const edge = (red, blue, rating, points) => {
 // into old ones for predicting, and back for showing, once enough matches show how the two compare. Until then only win chances are shown.
 const RULES4 = '2026-12-27', FRESH_MIN = 200; // four team results a match, so 50 matches
 const newRules = (m) => (goodTime(m) ? dayOf(m) : D.events.get(m.ev)?.start || '') >= RULES4;
+// Which scoring an event used, by its first day.
+const eraOf = (ev) => ((D.events.get(ev)?.start || '') >= RULES4 ? 'new' : 'old');
+const ERAS = { new: 'Since Dec 27', old: 'Before Dec 27' }, ERA_FULL = 100;
+let eraPick = ''; // what someone picked on a leaderboard, until the app is closed
+// Skills and points from the two can't be put in one order, so leaderboards show one of them: the new one once enough teams have it.
+const usualEra = (n) => (n.new && (!n.old || n.new >= ERA_FULL) ? 'new' : 'old');
+const eraSwitch = (n) => {
+  const both = n.new && n.old, on = both && eraPick ? eraPick : usualEra(n);
+  return { on, html: both ? `<select id="era" aria-label="Scoring">${Object.entries(ERAS).map(([k, l]) => `<option value="${k}" ${on === k ? 'selected' : ''}>${l}</option>`).join('')}</select>` : '',
+    note: both ? `<p class="muted small">${on === 'new' ? 'Only events since December 27, 2026, when the scoring changed.' : 'Only events before December 27, 2026. The scoring has changed since.'}</p>` : '' };
+};
 // A few matches say little about a team, so it is counted as if it had also played six as an average one.
 const mixed = (total, n, usual) => (total + 6 * usual) / (n + 6);
 function trueskillUpdate(m, ratings) {
@@ -727,11 +745,11 @@ function trueskillUpdate(m, ratings) {
 // Season stats for every team (computed once).
 function seasonStats() {
   if (S.season) return S.season;
-  const st = new Map();
-  const get = (id) => { let s = st.get(id); if (!s) st.set(id, (s = { id, w: 0, l: 0, t: 0, scores: [], oprSum: 0, oprN: 0, oprBest: null, oprLast: null, ccwmSum: 0, ccwmN: 0, dprSum: 0, skills: 0, skDr: 0, skPr: 0, skillsEv: null, titles: [], events: new Set(), mu: null, sigma: null, tsN: 0, pts: 0, ptsN: 0 })); return s; };
+  const st = new Map(), fromEra = () => ({ oprSum: 0, oprN: 0, ccwmSum: 0, dprSum: 0, ccwmN: 0, scores: [] });
+  const get = (id) => { let s = st.get(id); if (!s) st.set(id, (s = { id, w: 0, l: 0, t: 0, scores: [], oprBest: null, oprLast: null, skills: 0, skDr: 0, skPr: 0, skEra: '', skillsEv: null, titles: [], events: new Set(), mu: null, sigma: null, tsN: 0, pts: 0, ptsN: 0, by: { old: fromEra(), new: fromEra() } })); return s; };
   for (const [evId] of D.events) {
-    const o = eventOPR(evId);
-    for (const [t, r] of o) { const s = get(t); s.oprSum += r.opr * r.n; s.oprN += r.n; s.oprBest = Math.max(s.oprBest ?? -Infinity, r.opr); if (r.ccwm != null) { s.ccwmSum += r.ccwm * r.n; s.dprSum += r.dpr * r.n; s.ccwmN += r.n; } }
+    const o = eventOPR(evId), era = eraOf(evId);
+    for (const [t, r] of o) { const s = get(t), x = s.by[era]; x.oprSum += r.opr * r.n; x.oprN += r.n; s.oprBest = Math.max(s.oprBest ?? -Infinity, r.opr); if (r.ccwm != null) { x.ccwmSum += r.ccwm * r.n; x.dprSum += r.dpr * r.n; x.ccwmN += r.n; } }
     for (const c of champions(evId)) for (const t of c.teams) get(t).titles.push(evId);
   }
   // Latest OPR: most recent event in date order.
@@ -751,10 +769,11 @@ function seasonStats() {
   for (const m of all) {
     const ts = m.red.concat(m.blue);
     for (const t of ts) { const s = get(t); s.events.add(m.ev); }
-    if (isCoop(m)) { for (const t of m.red) get(t).scores.push(m.rs); continue; }
+    const add = (t, v) => { const s = get(t); s.scores.push(v); s.by[newRules(m) ? 'new' : 'old'].scores.push(v); };
+    if (isCoop(m)) { for (const t of m.red) add(t, m.rs); continue; }
     if (unplayed(m)) { if (m.round === 2 && !m.dropped) for (const t of ts) if (!counted(m, t)) get(t).t++; continue; }
-    for (const t of m.red) get(t).scores.push(m.rs);
-    for (const t of m.blue) get(t).scores.push(m.bs);
+    for (const t of m.red) add(t, m.rs);
+    for (const t of m.blue) add(t, m.bs);
     const res = m.rs > m.bs ? 1 : m.rs < m.bs ? 0 : 0.5;
     for (const t of m.red) { if (counted(m, t)) continue; const s = get(t); res === 1 ? s.w++ : res === 0 ? s.l++ : s.t++; }
     for (const t of m.blue) { if (counted(m, t)) continue; const s = get(t); res === 0 ? s.w++ : res === 1 ? s.l++ : s.t++; }
@@ -770,15 +789,26 @@ function seasonStats() {
     }
   }
   for (const [t, r] of ratings) { const s = get(t); s.mu = r.mu; s.sigma = Math.sqrt(r.v); }
-  for (const [t, list] of D.skillT) for (const s of list) { const x = get(t); if (s.tot > x.skills || (s.tot && s.tot === x.skills && s.pr > x.skPr)) { x.skills = s.tot; x.skillsEv = s.ev; x.skDr = s.dr; x.skPr = s.pr; } }
+  for (const [t, list] of D.skillT) for (const s of list) {
+    const x = get(t), era = eraOf(s.ev), later = era === 'new' && x.skEra === 'old'; // a score under the new scoring says more than a higher one from before
+    if (!s.tot || (era === 'old' && x.skEra === 'new')) continue;
+    if (later || s.tot > x.skills || (s.tot === x.skills && s.pr > x.skPr)) { x.skills = s.tot; x.skillsEv = s.ev; x.skDr = s.dr; x.skPr = s.pr; x.skEra = era; }
+  }
   for (const s of st.values()) {
-    s.opr = s.oprN ? s.oprSum / s.oprN : null;
-    s.ccwm = s.ccwmN ? s.ccwmSum / s.ccwmN : null;
-    s.dpr = s.ccwmN ? s.dprSum / s.ccwmN : null;
+    for (const x of Object.values(s.by)) {
+      x.opr = x.oprN ? x.oprSum / x.oprN : null;
+      x.ccwm = x.ccwmN ? x.ccwmSum / x.ccwmN : null;
+      x.dpr = x.ccwmN ? x.dprSum / x.ccwmN : null;
+    }
+    // A team's own numbers are from the new scoring as soon as it has five matches with it, and never from both.
+    const last = (n) => (n(s.by.new) >= 5 || !n(s.by.old) ? 'new' : 'old');
+    s.oprEra = last((x) => x.oprN); s.scoreEra = last((x) => x.scores.length);
+    ({ opr: s.opr, ccwm: s.ccwm, dpr: s.dpr, oprN: s.oprN } = s.by[s.oprEra]);
+    s.recent = s.by[s.scoreEra].scores;
     s.games = s.w + s.l + s.t;
     s.winPct = s.games ? (s.w + s.t / 2) / s.games : null;
-    s.avg = s.scores.length ? s.scores.reduce((a, b) => a + b, 0) / s.scores.length : null;
-    s.high = s.scores.length ? Math.max(...s.scores) : null;
+    s.avg = s.recent.length ? s.recent.reduce((a, b) => a + b, 0) / s.recent.length : null;
+    s.high = s.recent.length ? Math.max(...s.recent) : null;
     const t = D.teams.get(s.id);
     s.prog = t?.prog;
     s.rating = progCoop(s.prog) ? s.opr : s.tsN >= 4 ? s.mu - 3 * s.sigma : null;
@@ -790,7 +820,7 @@ function seasonStats() {
   for (const list of byProg.values()) { list.sort((a, b) => b.rating - a.rating); list.forEach((s, i) => { s.rank = i + 1; s.of = list.length; }); }
   S.season = st; return st;
 }
-const stat = (id) => seasonStats().get(id) || { id, w: 0, l: 0, t: 0, games: 0, titles: [], events: new Set(), scores: [] };
+const stat = (id) => seasonStats().get(id) || { id, w: 0, l: 0, t: 0, games: 0, titles: [], events: new Set(), scores: [], recent: [], by: { old: { scores: [] }, new: { scores: [] } } };
 const ratingLabel = (prog) => (progCoop(prog) ? 'OPR' : 'TrueSkill');
 
 // Prediction for a match: both scores and red's win chance. The two scores together come from what these teams usually score, and
@@ -833,7 +863,7 @@ const cancelled = (e) => /cancel/i.test(`${e.name} ${e.status || ''}`);
 // Running now or about to: today, tomorrow, or a day or two ago without a champion yet. Leagues run for weeks.
 const onNow = (e, champs) => !cancelled(e) && e.start <= dayFrom(1) && (e.kind === 'league' ? e.start >= dayFrom(-90) : e.start >= dayFrom(-2) && !champs.some((c) => c.teams.length));
 // Points from before and after the change aren't the same thing, and the season's figures hold both.
-const RULES_NOTE = '<p class="muted small">The scoring changed on December 27, 2026 (game manual 4.0). Skills, OPR and other points from before and after that can\'t be compared directly. TrueSkill can, since it only looks at who won.</p>';
+const RULES_NOTE = '<p class="muted small">The scoring changed on December 27, 2026 (game manual 4.0). Skills, OPR and other points from before and after that can\'t be compared, so a team\'s numbers are from one or the other: the new scoring once it has enough results with it. TrueSkill can, since it only looks at who won.</p>';
 const HELP = `<details class="help"><summary>What do these numbers mean?</summary><dl>
   <dt>TrueSkill</dt><dd>A rating from match wins and losses. Higher is better, and it stays cautious until a team has played several matches.</dd>
   <dt>OPR</dt><dd>An estimate of the points a team adds in a match.</dd>
@@ -846,6 +876,8 @@ const fig = (v, l, more = '') => `<div class="f"><b>${v}</b><span>${esc(l)}</spa
 // A skills score always comes with the driver and auto scores it is made of.
 const skillParts = (dr, pr) => `<small class="skp"><span class="dr">Driver ${dr}</span> <span class="pr">Auto ${pr}</span></small>`;
 const skillCell = (tot, dr, pr) => (tot ? `${tot}${skillParts(dr, pr)}` : '–');
+// Says which scoring a team's best skills score is from, once there are both.
+const eraWords = (era) => { const n = era && skillEras('ACH'); return n && n.new && n.old ? ` ${era === 'new' ? 'since' : 'before'} Dec 27` : ''; };
 const skillWords = (s) => `${s.skills} (driver ${s.skDr}, auto ${s.skPr})`;
 const starBtn = (t) => `<button class="star" data-act="star" data-team="${t.id}" aria-pressed="${starred(t)}" title="Pin to Home" aria-label="Pin ${esc(t.number)}">★</button>`;
 const pinned = () => store.get('pins', []);
@@ -1405,10 +1437,11 @@ function eventSkills(id, me) {
 // Before an event: the season-best skills of everyone signed up.
 function signupSkills(id, regs) {
   const e = D.events.get(id);
-  const best = new Map(skillsBoard(e.prog, '').map((r) => [r.t.id, r]));
+  const { on, html, note } = eraSwitch(['new', 'old'].reduce((n, era) => ({ ...n, [era]: skillsBoard(e.prog, '', era).filter((r) => regs.includes(r.t.id)).length }), {}));
+  const best = new Map(skillsBoard(e.prog, '', on).map((r) => [r.t.id, r]));
   const rows = regs.map((t) => best.get(t)).filter(Boolean).sort((a, b) => a.rank - b.rank).map((r, i) => ({ ...r, n: i + 1 }));
   if (!rows.length) return '<div class="empty">None of the signed-up teams has a skills score this season.</div>';
-  return `<div class="panel">${table([
+  return `${html ? `<div class="filters open">${html}</div>${note}` : ''}<div class="panel">${table([
     { h: '#', n: 1, r: (r) => r.n }, { h: 'Team', r: (r) => teamLink(r.t.id) },
     { h: 'Best', n: 1, r: (r) => `<b class="num">${r.tot}</b>` }, { h: 'Driver', n: 1, r: (r) => r.dr || '–' }, { h: 'Auto', n: 1, r: (r) => r.pr || '–' },
     { h: 'World', n: 1, r: (r) => `#${r.rank}` }, { h: 'Set at', hide: 1, r: (r) => eventLink(r.ev) },
@@ -1416,15 +1449,17 @@ function signupSkills(id, regs) {
 }
 
 // Skills standings: each team's best single-event total, ties broken by auto.
-function skillsBoard(prog, grade) {
+// One board for each scoring; without `era` it is the one that leaderboards open with.
+const skillEras = (prog) => { S.skN ??= new Map(); if (!S.skN.has(prog)) S.skN.set(prog, { new: skillsBoard(prog, '', 'new').length, old: skillsBoard(prog, '', 'old').length }); return S.skN.get(prog); };
+function skillsBoard(prog, grade, era = usualEra(skillEras(prog))) {
   S.sk ??= new Map();
-  const key = `${prog}|${grade}`;
+  const key = `${prog}|${grade}|${era}`;
   if (S.sk.has(key)) return S.sk.get(key);
   const rows = [];
   for (const [tid, list] of D.skillT) {
     const t = D.teams.get(tid);
     if (!t || t.prog !== prog || (grade && t.grade !== grade)) continue;
-    const best = list.filter((s) => D.events.has(s.ev)).sort((a, b) => b.tot - a.tot || b.pr - a.pr)[0];
+    const best = list.filter((s) => D.events.has(s.ev) && eraOf(s.ev) === era).sort((a, b) => b.tot - a.tot || b.pr - a.pr)[0];
     if (best && best.tot > 0) rows.push({ t, ...best });
   }
   rows.sort((a, b) => b.tot - a.tot || b.pr - a.pr || b.dr - a.dr);
@@ -1447,8 +1482,8 @@ const skillHead = (k, on) => `<th class="n" aria-sort="${on === k ? 'descending'
 function viewSkills(prog) {
   setNav('rankings');
   prog = 'ACH'; if (UI.skProg !== prog) { UI.skProg = prog; UI.skPage = 0; UI.skRegion = ''; saveUI(); }
-  const grade = gradeSwitch(skillsBoard(prog, '').map((r) => r.t.id));
-  const board = skillsBoard(prog, grade.on);
+  const era = eraSwitch(skillEras(prog)), grade = gradeSwitch(skillsBoard(prog, '', era.on).map((r) => r.t.id));
+  const board = skillsBoard(prog, grade.on, era.on);
   const by = SK_SORT[UI.skSort] ? UI.skSort : 'tot';
   const all = skillSort(board, by).map(ranked(by));
   const max = board[0]?.tot || 1;
@@ -1461,7 +1496,7 @@ function viewSkills(prog) {
   view.innerHTML = `
     ${boards('skills')}
     <div class="head"><div><h1>World skills rankings</h1><div class="sub"><span>${count(rows.length, 'team')}. Each team's best total at one event, with the driver and auto scores from that event. Not an official RECF list.</span></div></div></div>
-    <div class="filters">${grade.html}
+    ${era.note}<div class="filters">${era.html}${grade.html}
       <select id="skRegion" aria-label="Region"><option value="">All regions</option>${regions.map((r) => `<option ${UI.skRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select>
       <input type="search" id="skQ" aria-label="Filter teams" placeholder="Filter teams" value="${esc(UI.skQ || '')}" style="flex:1 1 200px"></div>
     ${top.length ? `<ol class="sktop">${top.map((r) => `<li><a href="#team-${esc(r.t.number)}"><span class="skn">${r.n}</span><span class="skwho"><b>${esc(r.t.number)}</b><span>${esc(r.t.name || '')}</span></span><strong>${r[by]}</strong>${skillBar(r, max)}<span class="skparts"><span class="dr">Driver ${r.dr || '–'}</span><span class="pr">Auto ${r.pr || '–'}</span>${by === 'tot' ? '' : `<span>Total ${r.tot}</span>`}</span></a></li>`).join('')}</ol>` : ''}
@@ -1507,7 +1542,7 @@ function picklist(id, regs) {
 function prosCons(t, s) {
   const pros = [], cons = [];
   const peers = [...seasonStats().values()].filter((x) => x.prog === t.prog && (x.games || x.opr != null));
-  const skills = skillsBoard(t.prog, '');
+  const skills = skillsBoard(t.prog, '', s.skEra || 'new');
   const judge = (value, values, good, bad) => {
     if (value == null || values.length < 20) return;
     const below = values.filter((v) => v < value).length / values.length;
@@ -1515,7 +1550,7 @@ function prosCons(t, s) {
     if (above <= 0.25 && below >= 0.5) pros.push(good(Math.max(1, Math.round(above * 100))));
     else if (below <= 0.33) cons.push(bad(Math.max(1, Math.round(below * 100))));
   };
-  const of = (key) => peers.map((x) => x[key]).filter((v) => v != null);
+  const of = (key) => (key === 'rating' ? peers : peers.filter((x) => x.oprEra === s.oprEra)).map((x) => x[key]).filter((v) => v != null); // points only with the same scoring
   const coop = progCoop(t.prog);
   if (!coop) {
     judge(s.rating, of('rating'), (n) => `Top ${n}% TrueSkill (${fmt1(s.rating)})`, () => `Low TrueSkill (${fmt1(s.rating)})`);
@@ -1530,16 +1565,16 @@ function prosCons(t, s) {
     if (!best.pr) cons.push('No auto skills score');
     else judge(best.pr, skills.map((r) => r.pr), () => `Strong auto skills (${best.pr})`, () => `Weak auto skills (${best.pr})`);
   }
-  const scores = s.scores;
+  const scores = s.recent;
   if (scores.length >= 10 && s.avg) {
     const recent = scores.slice(-6).reduce((a, b) => a + b, 0) / 6;
-    if (recent >= s.avg * 1.12) pros.push(`Improving: ${fmt0(recent)} points in the last 6 matches, ${fmt0(s.avg)} on the season`);
-    else if (recent <= s.avg * 0.88) cons.push(`Slipping: ${fmt0(recent)} points in the last 6 matches, ${fmt0(s.avg)} on the season`);
+    if (recent >= s.avg * 1.12) pros.push(`Improving: ${fmt0(recent)} points in the last 6 matches, ${fmt0(s.avg)} ${s.scores.length > scores.length ? ERAS[s.scoreEra].toLowerCase().replace('dec', 'Dec') : 'on the season'}`);
+    else if (recent <= s.avg * 0.88) cons.push(`Slipping: ${fmt0(recent)} points in the last 6 matches, ${fmt0(s.avg)} ${s.scores.length > scores.length ? ERAS[s.scoreEra].toLowerCase().replace('dec', 'Dec') : 'on the season'}`);
     const spread = (x) => { const m = x.reduce((a, b) => a + b, 0) / x.length; return m ? Math.sqrt(x.reduce((a, b) => a + (b - m) ** 2, 0) / x.length) / m : null; };
-    judge(-spread(scores), peers.filter((x) => x.scores.length >= 10).map((x) => -spread(x.scores)), () => 'Consistent scores from match to match', () => 'Scores swing a lot from match to match');
+    judge(-spread(scores), peers.filter((x) => x.recent.length >= 10).map((x) => -spread(x.recent)), () => 'Consistent scores from match to match', () => 'Scores swing a lot from match to match');
   }
   if (s.titles.length) pros.push(`${s.titles.length} tournament ${s.titles.length === 1 ? 'title' : 'titles'}`);
-  if (scores.length && scores.length < 8) cons.push(`Only ${count(scores.length, 'match', 'matches')} so far, so these numbers are less certain`);
+  if (s.scores.length && s.scores.length < 8) cons.push(`Only ${count(s.scores.length, 'match', 'matches')} so far, so these numbers are less certain`);
   return { pros, cons };
 }
 function prosConsPanel(t, s) {
@@ -1581,14 +1616,14 @@ function eventToday(id) {
   return on.find(left) || on.sort((a, b) => (a.start > b.start ? -1 : 1))[0] || null;
 }
 // The team's next match at an event, how many matches are played before it, and when it will likely start. In eliminations only
-// a first game can be counted down to.
+// a first game can be counted down to. Before the first result, a planned start within half an hour counts as under way, as it does for queue alerts.
 function nextFor(ev, id) {
   const still = coming(ev), first = [...still].find((m) => m.red.includes(id) || m.blue.includes(id));
   if (!first) return null;
   const ms = playOrder((D.byEvent.get(ev) || []).filter((m) => m.div === first.div && m.round !== 1)), mine = ms.filter((m) => still.has(m) && (m.red.includes(id) || m.blue.includes(id)));
   const last = ms.findLastIndex((m) => m.scored), m = mine.find((x) => ms.indexOf(x) > last) || mine[0], qual = m.round === 2, at = goodTime(m) ? Date.parse(m.time + 'Z') : null;
   const line = qual ? ms : ms.filter((x) => x.round !== 2 && x.num === 1), done = line.findLastIndex((x) => x.scored), ahead = line.includes(m) ? Math.max(0, line.indexOf(m) - done - 1) : null;
-  return { m, mine, red: m.red.includes(id), started: done >= 0 || (!qual && (!at || at - Date.now() < 30 * 60000)), ahead, up: upNext(ev).includes(m), at, late: at && dayOf(m) === TODAY ? lateness(ev) : 0 };
+  return { m, mine, red: m.red.includes(id), started: done >= 0 || (at ? at - Date.now() < 30 * 60000 : !qual), ahead, up: upNext(ev).includes(m), at, late: at && dayOf(m) === TODAY ? lateness(ev) : 0 };
 }
 // How the team's last elimination series went, for when nothing is listed for it any more.
 function lastSeries(ev, id) {
@@ -1712,7 +1747,7 @@ function viewTeam(id) {
   setNav('teams');
   const t = D.teams.get(id);
   if (!t) return notFound('team');
-  const s = stat(id), coop = progCoop(t.prog), skillRank = skillsBoard(t.prog, '').find((r) => r.t.id === id)?.rank;
+  const s = stat(id), coop = progCoop(t.prog), skillRank = s.skEra && skillsBoard(t.prog, '', s.skEra).find((r) => r.t.id === id)?.rank;
   const evs = [...new Set([...(D.regsT.get(id) || [])])].map((e) => D.events.get(e)).filter(Boolean).sort((a, b) => (a.start > b.start ? -1 : 1));
   const past = evs.filter((e) => e.played), up = evs.filter((e) => !e.played && lastDay(e) >= TODAY).reverse();
   const n = noteOf(t) || { r: {}, tags: [], text: '' }, club = orgs().get(orgNumber(t.number));
@@ -1725,7 +1760,7 @@ function viewTeam(id) {
     <div class="figs">
       ${fig(fmt1(s.rating), `${ratingLabel(t.prog)}${s.rank ? ` · #${s.rank} of ${s.of}` : ''}`)}
       ${coop ? fig(fmt1(s.avg), 'avg partner score') : fig(s.games ? `${s.w}-${s.l}-${s.t}` : '–', `record${s.games ? ` · ${pct(s.winPct)} win rate` : ''}`)}
-      ${fig(s.skills || '–', `best skills${skillRank ? ` · #${skillRank} in ${PROG[t.prog]}` : ''}`, s.skills ? skillParts(s.skDr, s.skPr) : '')}
+      ${fig(s.skills || '–', `best skills${eraWords(s.skEra)}${skillRank ? ` · #${skillRank} in ${PROG[t.prog]}` : ''}`, s.skills ? skillParts(s.skDr, s.skPr) : '')}
       ${fig(s.titles.length, s.titles.length === 1 ? 'tournament title' : 'tournament titles')}
     </div>
     <div id="nextup" class="stackv" data-team="${id}">${nextUp(id)}</div>
@@ -1733,7 +1768,7 @@ function viewTeam(id) {
     ${prosConsPanel(t, s)}
     <div class="grid2">
       <div class="stackv">
-        <div class="panel hide-s"><h3>Match scores this season</h3>${ms.filter((m) => m.scored).length ? `<div class="fig" data-chart="team" data-team="${id}"></div><p class="muted small" style="margin:6px 0 0">Each dot is the alliance score in one match${coop ? '' : ', green for wins and red for losses'}. The line is the 5-match average.</p>` : '<div class="empty">No scored matches yet.</div>'}</div>
+        <div class="panel hide-s"><h3>Match scores this season</h3>${ms.filter((m) => m.scored).length ? `<div class="fig" data-chart="team" data-team="${id}"></div><p class="muted small" style="margin:6px 0 0">Each dot is the alliance score in one match${coop ? '' : ', green for wins and red for losses'}. The line is the 5-match average.${s.by.new.scores.length && s.by.old.scores.length ? ' The scoring changed on December 27, so points from before and after that can\'t be compared.' : ''}</p>` : '<div class="empty">No scored matches yet.</div>'}</div>
         <div class="panel"><h3>Events</h3>${past.length ? table([
           { h: 'Event', r: (e) => `${eventLink(e.id)}<span class="nm">${esc(fmtRange(e))} · ${esc(place(e))}</span>${hasVideo(e.id) ? `<div class="evstr">${streamTag(e, true)}</div>` : ''}` },
           { h: 'Place', n: 1, r: (e) => (D.rankE.get(e.id) || []).find((r) => r.team === id)?.rank ?? '–' },
@@ -2049,7 +2084,9 @@ function viewRankings(by) {
   const prog = 'ACH', board = by === 'opr' || by === 'dpr' ? by : 'rating';
   if ((UI.rkBoard || 'rating') !== board) { UI.rkBoard = board; UI.rkSort = ''; UI.rkPage = 0; UI.rev = { ...UI.rev, rk: false }; saveUI(); } // each board opens best first
   const regions = new Set();
-  let rows = [...seasonStats().values()].filter((s) => s.prog === prog && (board === 'rating' ? s.games || s.opr != null || s.skills : s[board] != null && s.oprN >= OPR_MIN));
+  const season = [...seasonStats().values()].filter((s) => s.prog === prog), placed = (x) => x[board] != null && x.oprN >= OPR_MIN;
+  const era = board === 'rating' ? { on: '', html: '', note: '' } : eraSwitch({ new: season.filter((s) => placed(s.by.new)).length, old: season.filter((s) => placed(s.by.old)).length });
+  let rows = board === 'rating' ? season.filter((s) => s.games || s.opr != null || s.skills) : season.filter((s) => placed(s.by[era.on])).map((s) => ({ ...s, opr: s.by[era.on].opr, dpr: s.by[era.on].dpr, oprN: s.by[era.on].oprN }));
   rows.forEach((s) => D.teams.get(s.id)?.region && regions.add(D.teams.get(s.id).region));
   const grade = gradeSwitch(rows.map((s) => s.id));
   if (grade.on) rows = rows.filter((s) => D.teams.get(s.id)?.grade === grade.on);
@@ -2072,7 +2109,7 @@ function viewRankings(by) {
     ${boards(board === 'rating' ? 'rankings' : `rankings-${board}`)}
     <div class="head"><div><h1>${{ rating: 'Team rankings', opr: 'Best offense (OPR)', dpr: 'Best defense (DPR)' }[board]}</h1><div class="sub">${{ rating: 'Ranked by TrueSkill, from match wins and losses.', opr: 'About how many points a team adds in a match. Higher is better.', dpr: 'About how many points opponents score against a team in a match. Lower is better.' }[board]} ${count(rows.length, 'team')}${board === 'rating' ? '' : ` with at least ${OPR_MIN} qualification matches`}. <a class="orgto" href="${orgsIn(UI.rkRegion)}">Rank organizations instead</a></div></div></div>
     ${HELP}
-    <div class="filters">${grade.html}<select id="rkRegion" aria-label="Region"><option value="">All regions</option>${[...regions.add(UI.rkRegion || '')].filter(Boolean).sort().map((r) => `<option ${UI.rkRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select><input type="search" id="rkQ" aria-label="Filter teams" placeholder="Filter teams" value="${esc(UI.rkQ || '')}" style="flex:1 1 200px"></div>
+    ${era.note}<div class="filters">${era.html}${grade.html}<select id="rkRegion" aria-label="Region"><option value="">All regions</option>${[...regions.add(UI.rkRegion || '')].filter(Boolean).sort().map((r) => `<option ${UI.rkRegion === r ? 'selected' : ''}>${esc(r)}</option>`).join('')}</select><input type="search" id="rkQ" aria-label="Filter teams" placeholder="Filter teams" value="${esc(UI.rkQ || '')}" style="flex:1 1 200px"></div>
     <div class="panel">${rows.length ? table(cols, sorted.slice(page * 100, page * 100 + 100), key, 'rk') : `<div class="empty">${q || UI.rkRegion || grade.on ? 'No teams match these filters.' : 'No teams with results yet.'}</div>`}
     ${sorted.length > 100 ? `<div class="pager"><span class="muted small">${page * 100 + 1}–${Math.min(sorted.length, page * 100 + 100)} of ${sorted.length}</span><button class="btn ghost" data-act="rkpage" data-v="${page - 1}" ${page === 0 ? 'disabled' : ''}>Previous</button><button class="btn ghost" data-act="rkpage" data-v="${page + 1}" ${(page + 1) * 100 >= sorted.length ? 'disabled' : ''}>Next</button></div>` : ''}</div>`;
 }
@@ -2144,7 +2181,7 @@ function viewCompare(seed) {
     ['Latest OPR', (t) => stat(t.id).oprLast, (t, v) => fmt1(v)],
     ['Avg score', (t) => stat(t.id).avg, (t, v) => fmt1(v)],
     ['High score', (t) => stat(t.id).high, (t, v) => fmt0(v)],
-    ['Best skills', (t) => stat(t.id).skills || null, (t, v) => fmt0(v)],
+    ['Best skills', (t) => stat(t.id).skills || null, (t, v) => `${fmt0(v)}${eraWords(stat(t.id).skEra) ? `<span class="nm">${eraWords(stat(t.id).skEra)}</span>` : ''}`],
     ['Driver skills', (t) => (stat(t.id).skills ? stat(t.id).skDr : null), (t, v) => fmt0(v)],
     ['Auto skills', (t) => (stat(t.id).skills ? stat(t.id).skPr : null), (t, v) => fmt0(v)],
     ['Titles', (t) => stat(t.id).titles.length, (t, v) => v],
@@ -2393,6 +2430,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('change', (e) => {
   if (e.target.id === 'grade') { evShown = 40; UI.grade = e.target.value; UI.rkPage = UI.skPage = og.page = 0; saveUI(); rerender(); }
   if (e.target.id === 'evRegion') { evShown = 40; UI.evRegion = e.target.value; saveUI(); rerender(); }
+  if (e.target.id === 'era') { eraPick = e.target.value; UI.rkPage = UI.skPage = 0; saveUI(); rerender(); }
   if (e.target.id === 'skRegion') { UI.skRegion = e.target.value; UI.skPage = 0; saveUI(); rerender(); }
   if (e.target.id === 'ogRegion') { og.region = e.target.value; og.page = 0; rerender(); }
   if (e.target.id === 'rkRegion') { UI.rkRegion = e.target.value; UI.rkPage = 0; saveUI(); rerender(); }
