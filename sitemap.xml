@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-<url><loc>https://recfscout.com/</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://recfscout.com/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20261004/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20261015/</loc><lastmod>2026-12-03</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20261026/</loc></url>
@@ -250,7 +250,7 @@
 <url><loc>https://recfscout.com/event/ACH20267420/</loc><lastmod>2026-10-31</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20267465/</loc><lastmod>2026-11-06</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20267493/</loc><lastmod>2026-10-24</lastmod></url>
-<url><loc>https://recfscout.com/event/ACH20267541/</loc></url>
+<url><loc>https://recfscout.com/event/ACH20267541/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20267543/</loc><lastmod>2026-11-10</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20267561/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20267565/</loc><lastmod>2026-11-14</lastmod></url>
@@ -363,7 +363,7 @@
 <url><loc>https://recfscout.com/event/ACH20269952/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20269967/</loc><lastmod>2026-12-06</lastmod></url>
 <url><loc>https://recfscout.com/event/ACH20269972/</loc><lastmod>2026-12-12</lastmod></url>
-<url><loc>https://recfscout.com/events/</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://recfscout.com/events/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/guides/</loc><lastmod>2026-12-27</lastmod></url>
 <url><loc>https://recfscout.com/guides/how-to-build-an-alliance-pick-list/</loc><lastmod>2026-12-26</lastmod></url>
 <url><loc>https://recfscout.com/guides/how-to-scout-an-recf-achieve-event/</loc><lastmod>2026-12-25</lastmod></url>
@@ -372,7 +372,7 @@
 <url><loc>https://recfscout.com/guides/recf-skills-rankings/</loc><lastmod>2026-12-27</lastmod></url>
 <url><loc>https://recfscout.com/guides/robotics-match-alerts/</loc><lastmod>2026-12-26</lastmod></url>
 <url><loc>https://recfscout.com/guides/what-opr-ccwm-and-trueskill-mean/</loc><lastmod>2026-12-26</lastmod></url>
-<url><loc>https://recfscout.com/match-predictor/</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://recfscout.com/match-predictor/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/org/00000/</loc><lastmod>2026-11-07</lastmod></url>
 <url><loc>https://recfscout.com/org/00237/</loc><lastmod>2026-12-04</lastmod></url>
 <url><loc>https://recfscout.com/org/00335/</loc><lastmod>2026-12-12</lastmod></url>
@@ -423,6 +423,7 @@
 <url><loc>https://recfscout.com/org/13/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/org/13085/</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://recfscout.com/org/13115/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/org/13312/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/org/134/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/org/13433/</loc><lastmod>2026-11-21</lastmod></url>
 <url><loc>https://recfscout.com/org/1365/</loc><lastmod>2026-12-12</lastmod></url>
@@ -628,6 +629,7 @@
 <url><loc>https://recfscout.com/org/50638/</loc><lastmod>2026-11-24</lastmod></url>
 <url><loc>https://recfscout.com/org/5106/</loc><lastmod>2026-11-21</lastmod></url>
 <url><loc>https://recfscout.com/org/5111/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/org/51121/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/org/51191/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/org/51199/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/org/51228/</loc><lastmod>2026-10-11</lastmod></url>
@@ -744,6 +746,7 @@
 <url><loc>https://recfscout.com/org/79919/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/org/80014/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/org/8025/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/org/80300/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/org/80463/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/org/80847/</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://recfscout.com/org/80852/</loc><lastmod>2026-11-21</lastmod></url>
@@ -810,10 +813,10 @@
 <url><loc>https://recfscout.com/org/99212/</loc><lastmod>2026-11-21</lastmod></url>
 <url><loc>https://recfscout.com/org/99512/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/org/99561/</loc><lastmod>2026-12-12</lastmod></url>
-<url><loc>https://recfscout.com/orgs/</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://recfscout.com/orgs/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/privacy/</loc><lastmod>2026-12-26</lastmod></url>
-<url><loc>https://recfscout.com/rankings/</loc><lastmod>2026-12-19</lastmod></url>
-<url><loc>https://recfscout.com/recaps/</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://recfscout.com/rankings/</loc><lastmod>2026-12-31</lastmod></url>
+<url><loc>https://recfscout.com/recaps/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/recaps/2026-07-27/</loc><lastmod>2026-07-31</lastmod></url>
 <url><loc>https://recfscout.com/recaps/2026-09-21/</loc><lastmod>2026-09-26</lastmod></url>
 <url><loc>https://recfscout.com/recaps/2026-09-28/</loc><lastmod>2026-10-02</lastmod></url>
@@ -828,6 +831,7 @@
 <url><loc>https://recfscout.com/recaps/2026-11-30/</loc><lastmod>2026-12-06</lastmod></url>
 <url><loc>https://recfscout.com/recaps/2026-12-07/</loc><lastmod>2026-12-13</lastmod></url>
 <url><loc>https://recfscout.com/recaps/2026-12-14/</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://recfscout.com/recaps/2026-12-28/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/region/alabama/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/region/arizona/</loc><lastmod>2026-12-11</lastmod></url>
 <url><loc>https://recfscout.com/region/california/</loc><lastmod>2026-12-12</lastmod></url>
@@ -848,6 +852,7 @@
 <url><loc>https://recfscout.com/region/new-york/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/region/ninh-binh/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/region/shaanxi/</loc><lastmod>2026-10-07</lastmod></url>
+<url><loc>https://recfscout.com/region/shanghai/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/region/south-carolina/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/region/south-dakota/</loc><lastmod>2026-11-21</lastmod></url>
 <url><loc>https://recfscout.com/region/texas/</loc><lastmod>2026-12-16</lastmod></url>
@@ -855,7 +860,7 @@
 <url><loc>https://recfscout.com/region/virginia/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/region/west-virginia/</loc><lastmod>2026-12-04</lastmod></url>
 <url><loc>https://recfscout.com/region/wisconsin/</loc><lastmod>2026-12-12</lastmod></url>
-<url><loc>https://recfscout.com/regions/</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://recfscout.com/regions/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/skills/</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://recfscout.com/team/00000F/</loc><lastmod>2026-11-07</lastmod></url>
 <url><loc>https://recfscout.com/team/00000M/</loc><lastmod>2026-11-07</lastmod></url>
@@ -1037,6 +1042,8 @@
 <url><loc>https://recfscout.com/team/13115C/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/13115D/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/13200A/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/team/13312A/</loc><lastmod>2026-12-31</lastmod></url>
+<url><loc>https://recfscout.com/team/13312C/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/13333T/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/1336A/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/13433A/</loc><lastmod>2026-11-21</lastmod></url>
@@ -1102,6 +1109,7 @@
 <url><loc>https://recfscout.com/team/1481F/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/1481G/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/1481H/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/team/14882A/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/14K/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/14S/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/14X/</loc><lastmod>2026-12-12</lastmod></url>
@@ -1307,6 +1315,7 @@
 <url><loc>https://recfscout.com/team/23301X/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/23301Y/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/23301Z/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/team/23333A/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/2335A/</loc><lastmod>2026-11-24</lastmod></url>
 <url><loc>https://recfscout.com/team/2335B/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/2337A/</loc><lastmod>2026-12-12</lastmod></url>
@@ -1587,6 +1596,7 @@
 <url><loc>https://recfscout.com/team/33269D/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/33300A/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/33300X/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/team/33398A/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/33472A/</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://recfscout.com/team/33472G/</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://recfscout.com/team/33472H/</loc><lastmod>2026-12-05</lastmod></url>
@@ -1615,6 +1625,7 @@
 <url><loc>https://recfscout.com/team/34716X/</loc><lastmod>2026-12-11</lastmod></url>
 <url><loc>https://recfscout.com/team/34920A/</loc><lastmod>2026-12-04</lastmod></url>
 <url><loc>https://recfscout.com/team/34920D/</loc><lastmod>2026-12-04</lastmod></url>
+<url><loc>https://recfscout.com/team/34928A/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/35075A/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/35075B/</loc><lastmod>2026-11-21</lastmod></url>
 <url><loc>https://recfscout.com/team/35075G/</loc><lastmod>2026-12-12</lastmod></url>
@@ -1734,6 +1745,7 @@
 <url><loc>https://recfscout.com/team/41829B/</loc><lastmod>2026-11-21</lastmod></url>
 <url><loc>https://recfscout.com/team/41829C/</loc><lastmod>2026-11-21</lastmod></url>
 <url><loc>https://recfscout.com/team/41829D/</loc><lastmod>2026-11-21</lastmod></url>
+<url><loc>https://recfscout.com/team/41999A/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/42368A/</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://recfscout.com/team/42368C/</loc><lastmod>2026-12-05</lastmod></url>
 <url><loc>https://recfscout.com/team/4255A/</loc><lastmod>2026-12-12</lastmod></url>
@@ -1880,6 +1892,10 @@
 <url><loc>https://recfscout.com/team/5111E/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/5111F/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/5111G/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/team/51121A/</loc><lastmod>2026-12-31</lastmod></url>
+<url><loc>https://recfscout.com/team/51121B/</loc><lastmod>2026-12-31</lastmod></url>
+<url><loc>https://recfscout.com/team/51121S/</loc><lastmod>2026-12-31</lastmod></url>
+<url><loc>https://recfscout.com/team/51121Z/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/51191B/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/51191D/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/51199A/</loc><lastmod>2026-12-12</lastmod></url>
@@ -2380,6 +2396,8 @@
 <url><loc>https://recfscout.com/team/8025A/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/8025B/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/8025C/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/team/80300A/</loc><lastmod>2026-12-31</lastmod></url>
+<url><loc>https://recfscout.com/team/80300C/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/80463A/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/80463B/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/80463C/</loc><lastmod>2026-12-12</lastmod></url>
@@ -2415,6 +2433,7 @@
 <url><loc>https://recfscout.com/team/82391M/</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://recfscout.com/team/82391P/</loc><lastmod>2026-12-19</lastmod></url>
 <url><loc>https://recfscout.com/team/82391Z/</loc><lastmod>2026-12-19</lastmod></url>
+<url><loc>https://recfscout.com/team/82435X/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/82703A/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/82703B/</loc><lastmod>2026-12-12</lastmod></url>
 <url><loc>https://recfscout.com/team/82717A/</loc><lastmod>2026-12-12</lastmod></url>
@@ -2523,6 +2542,7 @@
 <url><loc>https://recfscout.com/team/88270D/</loc><lastmod>2026-12-13</lastmod></url>
 <url><loc>https://recfscout.com/team/88288A/</loc><lastmod>2026-11-22</lastmod></url>
 <url><loc>https://recfscout.com/team/884A/</loc><lastmod>2026-12-12</lastmod></url>
+<url><loc>https://recfscout.com/team/88661A/</loc><lastmod>2026-12-31</lastmod></url>
 <url><loc>https://recfscout.com/team/8878A/</loc><lastmod>2026-12-13</lastmod></url>
 <url><loc>https://recfscout.com/team/8878B/</loc><lastmod>2026-12-13</lastmod></url>
 <url><loc>https://recfscout.com/team/8878C/</loc><lastmod>2026-12-13</lastmod></url>
